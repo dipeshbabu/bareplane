@@ -179,6 +179,7 @@ func TestBundleAnsibleIntegration(t *testing.T) {
 		run(false, "--syntax-check", "handoff.yaml")
 		run(false, "--syntax-check", "kubelet_tls.yaml")
 		run(false, "--syntax-check", "etcd_snapshot.yaml")
+		run(false, "--syntax-check", "cilium_upgrade.yaml")
 		out := run(false, "validate.yaml")
 		if !strings.Contains(out, "1.36.4") || !strings.Contains(out, "Cilium 1.20.1") {
 			t.Fatalf("template preview missing vars: %s", out)

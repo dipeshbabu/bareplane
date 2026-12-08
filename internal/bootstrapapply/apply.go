@@ -40,6 +40,7 @@ type Request struct {
 	Argo                *ArgoRequest
 	KubeletServingTLS   bool
 	EtcdSnapshotID      string
+	CiliumUpgradeFrom   string
 }
 
 type Runner func(context.Context, Request) error
@@ -53,6 +54,7 @@ type Options struct {
 	RecoverCredentials bool
 	KubeletServingTLS  bool
 	EtcdSnapshotID     string
+	CiliumUpgrade      bool
 	Runner             Runner
 	Doctor             func(bootstrapdoctor.Options) doctor.Report
 	Preflight          Preflight
@@ -81,6 +83,9 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 	}
 	if options.KubeletServingTLS && options.RecoverCredentials {
 		return errors.New("serving TLS transition cannot be combined with credential recovery")
+	}
+	if options.CiliumUpgrade && (options.KubeletServingTLS || options.RecoverCredentials || options.EtcdSnapshotID != "") {
+		return errors.New("a Cilium upgrade cannot be combined with other maintenance")
 	}
 	if options.EtcdSnapshotID != "" && (options.KubeletServingTLS || options.RecoverCredentials || !ValidSnapshotID(options.EtcdSnapshotID)) {
 		return errors.New("an etcd snapshot needs a valid identifier and cannot be combined with other maintenance")
@@ -163,7 +168,21 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 	} else if pending {
 		return errors.New("an explicit reset is pending; run bootstrap diagnose and finish that reset before apply")
 	}
-	if exists && (state.Cluster != cfg.Metadata.Name || state.Contract != contract || state.Trust != trust) {
+	previousCilium := ""
+	if options.CiliumUpgrade {
+		if !exists || state.Completed != len(phases) || (state.Active != "" && state.Active != "health") {
+			return errors.New("a Cilium upgrade requires an already completed matching Kubernetes bootstrap")
+		}
+		if state.Contract == contract {
+			options.Event(Event{"cilium_upgrade", "SKIP", "bootstrap is already bound to the configured Cilium version"})
+			return nil
+		}
+		previousCilium, err = previousCiliumVersion(cfg, state.Contract)
+		if err != nil {
+			return err
+		}
+	}
+	if exists && (state.Cluster != cfg.Metadata.Name || (state.Contract != contract && previousCilium == "") || state.Trust != trust) {
 		return errors.New("bootstrap progress belongs to different configuration or SSH identities; use explicit recovery, not implicit adoption")
 	}
 	if !exists {
@@ -243,7 +262,7 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 			return errors.New("private-key path contains an unsupported OpenSSH expansion")
 		}
 		request := Request{Phase: phase, BundleDir: bundle, StateDir: stateDir, PrivateKeyFile: key, KnownHostsFile: knownHosts,
-			KubeletServingTLS: options.KubeletServingTLS, EtcdSnapshotID: options.EtcdSnapshotID}
+			KubeletServingTLS: options.KubeletServingTLS, EtcdSnapshotID: options.EtcdSnapshotID, CiliumUpgradeFrom: previousCilium}
 		if realRunner {
 			if err := validateControllerTools(ctx, request, current.Spec.Kubernetes.Version, options.LookPath); err != nil {
 				return err
@@ -321,6 +340,16 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 			return fmt.Errorf("phase finished but its progress could not be recorded: %w", err)
 		}
 		options.Event(Event{phase, "PASS", "phase completed and progress recorded"})
+	}
+	if previousCilium != "" {
+		// Only a verified upgrade and health gate rebind progress to the new
+		// Cilium version; every other configuration input was already proven
+		// identical by the previous-contract match.
+		state.Contract = contract
+		if err := saveProgress(path, state); err != nil {
+			return fmt.Errorf("Cilium upgrade finished but its progress could not be rebound: %w", err)
+		}
+		options.Event(Event{"cilium_upgrade", "PASS", "bootstrap progress rebound from Cilium " + previousCilium + " to " + cfg.Spec.Kubernetes.CiliumVersion})
 	}
 	return nil
 }

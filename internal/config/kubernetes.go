@@ -229,6 +229,10 @@ func hasControlPlane(groups []NodeGroup) bool {
 	return false
 }
 
+// ReviewedCiliumVersions lists the Cilium releases with reviewed chart and
+// image pins, oldest first. It must match the bootstrap Cilium role pins.
+func ReviewedCiliumVersions() []string { return []string{"1.20.0", "1.20.1"} }
+
 // SupportedKubernetesRange returns the inclusive minimum and exclusive maximum
 // Kubernetes versions Bareplane bootstraps and plans upgrades within.
 func SupportedKubernetesRange() (minimum, exclusiveMaximum string) {

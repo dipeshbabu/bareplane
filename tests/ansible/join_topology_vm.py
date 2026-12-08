@@ -28,6 +28,7 @@ from gitops_retry import run_handoff_with_branch_retry
 from vm_resources import failure_diagnostics, host_counters
 from core_acceptance import run_core_acceptance
 from etcd_snapshot_acceptance import run_etcd_snapshot_acceptance
+from cilium_upgrade_acceptance import run_cilium_upgrade_acceptance
 
 
 IMAGE_URL = 'https://cloud-images.ubuntu.com/noble/20260826/noble-server-cloudimg-amd64.img'
@@ -79,6 +80,7 @@ def main():
     recovery_mode = os.environ.get('BAREPLANE_TEST_BOOTSTRAP_RECOVERY') == '1'
     kubelet_tls_mode = os.environ.get('BAREPLANE_TEST_KUBELET_TLS') == '1'
     etcd_snapshot_mode = os.environ.get('BAREPLANE_TEST_ETCD_SNAPSHOT') == '1'
+    cilium_upgrade_mode = os.environ.get('BAREPLANE_TEST_CILIUM_UPGRADE') == '1'
     metrics_mode = os.environ.get('BAREPLANE_TEST_METRICS_SERVER') == '1'
     dns_mode = os.environ.get('BAREPLANE_TEST_EXTERNAL_DNS') == '1'
     sops_mode = os.environ.get('BAREPLANE_TEST_SOPS_DELIVERY') == '1'
@@ -216,6 +218,8 @@ def main():
                                   revision='main' if handoff_mode else '50561433e64dc3a0d395f0f1ea64d627eb2ff725', rootPath='missing/root')
         spec['bootstrap']['ssh'] = dict(user='root', privateKeyFile=str(key), hosts=hosts)
         spec['kubernetes']['apiVIP'] = '192.0.2.100'
+        if cilium_upgrade_mode:
+            spec['kubernetes']['ciliumVersion'] = '1.20.0'
         project = work / ("project 'quoted' \"double\" %h" if apply_mode else 'project')
         project.mkdir()
         if apply_mode:
@@ -284,6 +288,8 @@ def main():
                     print('All four owned kubelets served CA-verified inventory-bound certificates; unchanged maintenance performed no approvals or kubelet restarts.', flush=True)
                 if etcd_snapshot_mode:
                     run_etcd_snapshot_acceptance(run, REPO, config_path, trust, names, ssh, command)
+                if cilium_upgrade_mode:
+                    run_cilium_upgrade_acceptance(run, REPO, config_path, trust, command, write_yaml)
                 if argocd_mode:
                     kubectl = ['kubectl', '--kubeconfig', str(trust / 'admin.conf'), '--request-timeout=10s']
 

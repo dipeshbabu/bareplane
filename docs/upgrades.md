@@ -53,7 +53,8 @@ nodes:
 1. Take and verify an etcd snapshot with
    [`bootstrap etcd-snapshot`](etcd-backup.md) and confirm a maintenance window.
 2. Install the target controller kubectl and review Cilium/kube-vip
-   compatibility.
+   compatibility. Upgrade Cilium separately with
+   [`bootstrap cilium-upgrade`](cilium-upgrade.md).
 3. On the first control plane (sorted by name), run `kubeadm upgrade plan`
    and then `kubeadm upgrade apply`. This is the only node that runs
    `upgrade apply`.

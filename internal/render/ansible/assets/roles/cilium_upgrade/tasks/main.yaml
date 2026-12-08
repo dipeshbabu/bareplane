@@ -1,0 +1,187 @@
+---
+# Upgrades only the bootstrap-owned bareplane-cilium Helm release, from a
+# previous version the controller proved from recorded progress, to the
+# configured reviewed version. Values never change during an upgrade.
+- name: Load the reviewed Cilium and Helm pins
+  ansible.builtin.include_vars:
+    file: "{{ role_path }}/../cilium/vars/main.yaml"
+
+- name: Read controller architecture
+  ansible.builtin.setup:
+    gather_subset: ['!all', min]
+
+- name: Require reviewed artifacts on the owned primary
+  ansible.builtin.assert:
+    that:
+      - inventory_hostname == bareplane_primary_control_plane
+      - bareplane_kube_proxy_replacement | bool
+      - ansible_facts.architecture in bareplane_helm_arches
+      - bareplane_cilium_previous_version in bareplane_cilium_sha256
+      - bareplane_cilium_version in bareplane_cilium_sha256
+    quiet: true
+    fail_msg: A Cilium upgrade requires the primary and reviewed chart pins for both versions.
+
+- name: Bind both versions to the unchanged reviewed values
+  ansible.builtin.set_fact:
+    bareplane_cilium_values: "{{ lookup('ansible.builtin.template', role_path ~ '/../cilium/templates/values.yaml.j2') }}"
+
+- name: Compute the previous and target installation digests
+  ansible.builtin.set_fact:
+    bareplane_cilium_previous_digest: "{{ (bareplane_cilium_values ~ bareplane_cilium_sha256[bareplane_cilium_previous_version]) | hash('sha256') }}"
+    bareplane_cilium_digest: "{{ (bareplane_cilium_values ~ bareplane_cilium_sha256[bareplane_cilium_version]) | hash('sha256') }}"
+
+- name: Inspect Cilium bootstrap state
+  ansible.builtin.stat:
+    path: "/var/lib/bareplane/bootstrap/{{ item }}"
+    follow: false
+    checksum_algorithm: sha256
+  loop: [cilium-intent, cilium-complete, cilium-values.yaml, cilium-chart.tgz, cilium-chart-upgrade.tgz]
+  register: bareplane_cilium_upgrade_files
+
+- name: Name the inspected state
+  ansible.builtin.set_fact:
+    bareplane_cilium_state: "{{ dict(bareplane_cilium_upgrade_files.results | map(attribute='item') | zip(bareplane_cilium_upgrade_files.results | map(attribute='stat'))) }}"
+
+- name: Refuse redirected Cilium state files
+  ansible.builtin.assert:
+    that: not item.value.exists or (item.value.isreg | default(false) and not item.value.islnk | default(false))
+    quiet: true
+    fail_msg: Cilium state files must be regular files.
+  loop: "{{ bareplane_cilium_state | dict2items }}"
+  loop_control:
+    label: "{{ item.key }}"
+
+- name: Classify the recorded installation
+  ansible.builtin.set_fact:
+    bareplane_cilium_upgraded: "{{ bareplane_cilium_state['cilium-complete'].checksum | default('') == ((bareplane_cilium_digest ~ '\n') | hash('sha256')) }}"
+    bareplane_cilium_from_previous: "{{ bareplane_cilium_state['cilium-complete'].checksum | default('') == ((bareplane_cilium_previous_digest ~ '\n') | hash('sha256')) }}"
+
+- name: Refuse state that is neither the proven previous nor the target installation
+  ansible.builtin.assert:
+    that:
+      - bareplane_cilium_upgraded or bareplane_cilium_from_previous
+      - bareplane_cilium_state['cilium-values.yaml'].checksum | default('') == (bareplane_cilium_values | hash('sha256'))
+      - bareplane_cilium_state['cilium-intent'].checksum | default('') in [((bareplane_cilium_previous_digest ~ '\n') | hash('sha256')), ((bareplane_cilium_digest ~ '\n') | hash('sha256'))]
+      - bareplane_cilium_state['cilium-chart.tgz'].checksum | default('') in [bareplane_cilium_sha256[bareplane_cilium_previous_version], bareplane_cilium_sha256[bareplane_cilium_version]]
+      - not bareplane_cilium_upgraded or bareplane_cilium_state['cilium-intent'].checksum == ((bareplane_cilium_digest ~ '\n') | hash('sha256'))
+    quiet: true
+    fail_msg: Cilium state differs from the proven previous installation and the target; use explicit recovery.
+
+- name: Inspect the private Helm client
+  ansible.builtin.stat:
+    path: "{{ bareplane_helm_binary }}"
+    follow: false
+    checksum_algorithm: sha256
+  register: bareplane_cilium_upgrade_helm
+
+- name: Require the pinned Helm client installed by bootstrap
+  ansible.builtin.assert:
+    that:
+      - bareplane_cilium_upgrade_helm.stat.isreg | default(false) and not bareplane_cilium_upgrade_helm.stat.islnk | default(false)
+      - bareplane_cilium_upgrade_helm.stat.checksum | default('') == bareplane_helm_binary_sha256[bareplane_helm_arches[ansible_facts.architecture]]
+    quiet: true
+    fail_msg: The private Helm client differs from its verified pin.
+
+- name: Inspect the owned Helm release
+  ansible.builtin.command:
+    argv: ["{{ bareplane_helm_binary }}", list, --kubeconfig, /etc/kubernetes/admin.conf, --namespace, kube-system, --all, --filter, '^bareplane-cilium$', --output, json]
+  changed_when: false
+  register: bareplane_cilium_upgrade_release
+
+- name: Require one deployed release at the previous or target chart
+  ansible.builtin.assert:
+    that:
+      - (bareplane_cilium_upgrade_release.stdout | from_json) | length == 1
+      - (bareplane_cilium_upgrade_release.stdout | from_json)[0].status == 'deployed'
+      - (bareplane_cilium_upgrade_release.stdout | from_json)[0].chart in ['cilium-' ~ bareplane_cilium_previous_version, 'cilium-' ~ bareplane_cilium_version]
+    quiet: true
+    fail_msg: The bareplane-cilium release is missing, ambiguous, mid-operation or at an unexpected chart.
+
+- name: Refuse live Helm value drift
+  ansible.builtin.command:
+    argv: ["{{ bareplane_helm_binary }}", get, values, bareplane-cilium, --kubeconfig, /etc/kubernetes/admin.conf, --namespace, kube-system, --output, json]
+  changed_when: false
+  register: bareplane_cilium_upgrade_live
+  failed_when: (bareplane_cilium_upgrade_live.stdout | from_json) != (bareplane_cilium_values | from_yaml)
+
+- name: Upgrade the owned release
+  when: (bareplane_cilium_upgrade_release.stdout | from_json)[0].chart != 'cilium-' ~ bareplane_cilium_version or not bareplane_cilium_upgraded
+  block:
+    - name: Download the reviewed target chart
+      ansible.builtin.get_url:
+        url: "https://helm.cilium.io/cilium-{{ bareplane_cilium_version }}.tgz"
+        dest: /var/lib/bareplane/bootstrap/cilium-chart-upgrade.tgz
+        checksum: "sha256:{{ bareplane_cilium_sha256[bareplane_cilium_version] }}"
+        mode: '0600'
+        timeout: 30
+
+    - name: Pre-pull target images on every node with the upstream preflight check
+      block:
+        - name: Run the Cilium preflight DaemonSet from the target chart
+          ansible.builtin.command:
+            argv: ["{{ bareplane_helm_binary }}", upgrade, --install, bareplane-cilium-preflight, /var/lib/bareplane/bootstrap/cilium-chart-upgrade.tgz,
+                   --kubeconfig, /etc/kubernetes/admin.conf, --namespace, kube-system, --values, /var/lib/bareplane/bootstrap/cilium-values.yaml,
+                   --set, preflight.enabled=true, --set, agent=false, --set, operator.enabled=false, --wait, --timeout, 10m]
+          changed_when: true
+      always:
+        - name: Remove the preflight release
+          ansible.builtin.command:
+            argv: ["{{ bareplane_helm_binary }}", uninstall, bareplane-cilium-preflight, --kubeconfig, /etc/kubernetes/admin.conf, --namespace, kube-system, --ignore-not-found, --wait, --timeout, 5m]
+          changed_when: true
+
+    - name: Record upgrade intent before changing the release
+      ansible.builtin.copy:
+        content: "{{ bareplane_cilium_digest }}\n"
+        dest: /var/lib/bareplane/bootstrap/cilium-intent
+        mode: '0600'
+
+    - name: Upgrade bareplane-cilium atomically with unchanged reviewed values
+      ansible.builtin.command:
+        argv: ["{{ bareplane_helm_binary }}", upgrade, bareplane-cilium, /var/lib/bareplane/bootstrap/cilium-chart-upgrade.tgz,
+               --kubeconfig, /etc/kubernetes/admin.conf, --namespace, kube-system, --values, /var/lib/bareplane/bootstrap/cilium-values.yaml,
+               --reset-values, --wait, --atomic, --timeout, 10m]
+      changed_when: true
+      when: (bareplane_cilium_upgrade_release.stdout | from_json)[0].chart != 'cilium-' ~ bareplane_cilium_version
+
+    - name: Keep the upgraded chart as the owned installation artifact
+      ansible.builtin.copy:
+        src: /var/lib/bareplane/bootstrap/cilium-chart-upgrade.tgz
+        dest: /var/lib/bareplane/bootstrap/cilium-chart.tgz
+        remote_src: true
+        mode: '0600'
+
+    - name: Remove the staged chart
+      ansible.builtin.file:
+        path: /var/lib/bareplane/bootstrap/cilium-chart-upgrade.tgz
+        state: absent
+
+- name: Verify the deployed chart, values and agent images
+  ansible.builtin.command:
+    argv: ["{{ bareplane_helm_binary }}", list, --kubeconfig, /etc/kubernetes/admin.conf, --namespace, kube-system, --all, --filter, '^bareplane-cilium$', --output, json]
+  changed_when: false
+  register: bareplane_cilium_upgraded_release
+  failed_when: >-
+    (bareplane_cilium_upgraded_release.stdout | from_json) | length != 1 or
+    (bareplane_cilium_upgraded_release.stdout | from_json)[0].status != 'deployed' or
+    (bareplane_cilium_upgraded_release.stdout | from_json)[0].chart != 'cilium-' ~ bareplane_cilium_version
+
+- name: Read the Cilium DaemonSet
+  ansible.builtin.command:
+    argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, --request-timeout=10s, -n, kube-system, get, daemonset, cilium, -o, json]
+  changed_when: false
+  register: bareplane_cilium_upgraded_daemonset
+
+- name: Require every agent container to run the target version
+  ansible.builtin.assert:
+    that:
+      - item.image is search(':v' ~ (bareplane_cilium_version | regex_escape) ~ '(@sha256:[a-f0-9]{64})?$')
+    quiet: true
+    fail_msg: A Cilium agent container does not use the target version image.
+  loop: "{{ (bareplane_cilium_upgraded_daemonset.stdout | from_json).spec.template.spec.containers }}"
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Verify networking and record completion at the target version
+  ansible.builtin.include_role:
+    name: cilium
+    tasks_from: ready.yaml
