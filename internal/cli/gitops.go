@@ -14,6 +14,7 @@ import (
 
 const gitOpsUsage = `Usage:
   bareplane gitops render [path]
+  bareplane gitops plan [path]
   bareplane gitops install --approve <cluster-name> [path]
   bareplane gitops handoff --approve <cluster-name> [path]
 
@@ -29,6 +30,9 @@ func runGitOps(args []string, stdout, stderr io.Writer) int {
 	if len(args) == 0 || (len(args) == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h")) {
 		fmt.Fprint(stdout, gitOpsUsage)
 		return 0
+	}
+	if strings.ToLower(args[0]) == "plan" {
+		return runGitOpsPlan(args[1:], stdout, stderr)
 	}
 	if strings.ToLower(args[0]) == "install" {
 		return runGitOpsInstall(args[1:], stdout, stderr)
