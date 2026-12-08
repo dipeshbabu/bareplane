@@ -55,6 +55,7 @@ func phaseArguments(request Request) ([]string, error) {
 			valid = !others && request.Phase == "health" && request.Limit == ""
 		case "join":
 			valid = !others && ((request.Phase == "health" && request.Limit == "") ||
+				(request.ReplaceControlPlane && request.Phase == "api_vip" && request.Limit == "") ||
 				((request.Phase == "host_prepare" || request.Phase == "kubernetes_install" || request.Phase == "join") && validLimit(request.Limit, request.ReplaceWorker)))
 		}
 	}
@@ -85,6 +86,10 @@ func phaseArguments(request Request) ([]string, error) {
 		args = append(args, "--extra-vars", string(variables))
 	}
 	if replace && request.ReplaceStage == "retire" {
+		if request.ReplaceControlPlane {
+			variables, _ := json.Marshal(map[string]any{"bareplane_control_plane_retire_approved": true, "bareplane_control_plane_node": request.ReplaceWorker})
+			return append(args, "--extra-vars", string(variables), "control_plane_retire.yaml"), nil
+		}
 		variables, _ := json.Marshal(map[string]any{"bareplane_worker_retire_approved": true, "bareplane_worker_node": request.ReplaceWorker})
 		return append(args, "--extra-vars", string(variables), "worker_retire.yaml"), nil
 	}

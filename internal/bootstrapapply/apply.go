@@ -43,6 +43,7 @@ type Request struct {
 	CiliumUpgradeFrom   string
 	ReplaceWorker       string
 	ReplaceStage        string
+	ReplaceControlPlane bool
 	Limit               string
 }
 
@@ -59,13 +60,15 @@ type Options struct {
 	EtcdSnapshotID     string
 	CiliumUpgrade      bool
 	ReplaceWorker      string
-	Runner             Runner
-	Doctor             func(bootstrapdoctor.Options) doctor.Report
-	Preflight          Preflight
-	ResolveTrust       func(string) (string, error)
-	LookPath           bootstrapdoctor.LookPathFunc
-	HomeDir            bootstrappreflight.UserHomeDirFunc
-	Event              func(Event)
+	// ReplaceControlPlane selects the control-plane workflow for ReplaceWorker.
+	ReplaceControlPlane bool
+	Runner              Runner
+	Doctor              func(bootstrapdoctor.Options) doctor.Report
+	Preflight           Preflight
+	ResolveTrust        func(string) (string, error)
+	LookPath            bootstrapdoctor.LookPathFunc
+	HomeDir             bootstrappreflight.UserHomeDirFunc
+	Event               func(Event)
 }
 
 type PhaseError struct{ Phase, LogPath, Reason string }
@@ -179,18 +182,27 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 	if err != nil {
 		return err
 	}
-	if replacing && options.ReplaceWorker != replacement.Node {
-		return fmt.Errorf("worker %s is being replaced; finish it with bareplane bootstrap replace-worker --node %s before other bootstrap work", replacement.Node, replacement.Node)
+	if replacing && (options.ReplaceWorker != replacement.Node || options.ReplaceControlPlane != (replacement.Role == "control-plane")) {
+		command := "replace-worker"
+		if replacement.Role == "control-plane" {
+			command = "replace-control-plane"
+		}
+		return fmt.Errorf("%s is being replaced; finish it with bareplane bootstrap %s --node %s before other bootstrap work", replacement.Node, command, replacement.Node)
 	}
 	replaceStage, replaceHost := "", ""
 	if options.ReplaceWorker != "" {
 		if !exists || state.Completed != len(phases) || (state.Active != "" && state.Active != "health") {
 			return errors.New("a worker replacement requires an already completed matching Kubernetes bootstrap")
 		}
-		if replaceHost, err = workerHostName(cfg, options.ReplaceWorker); err != nil {
+		if replaceHost, err = replacementHostName(cfg, options.ReplaceWorker, options.ReplaceControlPlane); err != nil {
 			return err
 		}
 		replaceStage = "retire"
+		if options.ReplaceControlPlane && !replacing {
+			if err := requireRecentSnapshot(path, cfg.Metadata.Name, time.Now()); err != nil {
+				return err
+			}
+		}
 		if replacing {
 			if replacement.Cluster != cfg.Metadata.Name || replacement.Contract != state.Contract || replacement.Trust != state.Trust {
 				return errors.New("the worker replacement record does not match recorded bootstrap progress")
@@ -274,6 +286,11 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 		// Prepare, install and join only the reprovisioned worker, then prove
 		// the complete cluster with the full health gate.
 		sequence = []int{0, 1, 5, 7}
+		if options.ReplaceControlPlane {
+			// Control planes also need the managed kube-vip manifest before
+			// kubeadm joins them; the VIP phase is idempotent on existing members.
+			sequence = []int{0, 1, 2, 5, 7}
+		}
 	}
 	for _, index := range sequence {
 		if err := ctx.Err(); err != nil {
@@ -315,8 +332,8 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 		}
 		request := Request{Phase: phase, BundleDir: bundle, StateDir: stateDir, PrivateKeyFile: key, KnownHostsFile: knownHosts,
 			KubeletServingTLS: options.KubeletServingTLS, EtcdSnapshotID: options.EtcdSnapshotID, CiliumUpgradeFrom: previousCilium,
-			ReplaceWorker: options.ReplaceWorker, ReplaceStage: replaceStage}
-		if replaceStage == "join" && phase != "health" {
+			ReplaceWorker: options.ReplaceWorker, ReplaceStage: replaceStage, ReplaceControlPlane: options.ReplaceControlPlane}
+		if replaceStage == "join" && phase != "health" && phase != "api_vip" {
 			request.Limit = options.ReplaceWorker
 			if phase == "join" {
 				request.Limit = primaryControlPlane(current) + "," + options.ReplaceWorker
@@ -408,6 +425,9 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 	case "retire":
 		record := WorkerReplacement{Version: 1, Cluster: cfg.Metadata.Name, Node: options.ReplaceWorker, Stage: "retired",
 			Contract: state.Contract, Trust: state.Trust, KnownHosts: string(retiredKnownHosts)}
+		if options.ReplaceControlPlane {
+			record.Role = "control-plane"
+		}
 		if err := retireKubeletTLSReceipts(stateDir, options.ReplaceWorker); err != nil {
 			return err
 		}

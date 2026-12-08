@@ -1,0 +1,162 @@
+---
+# Retire one non-primary control plane and its stacked etcd member before the
+# machine is reprovisioned. The member being removed may be unreachable; every
+# other member must be healthy and keep quorum afterwards.
+- name: Retire one owned control plane and its etcd member
+  hosts: "control_plane[0]"
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  roles:
+    - role: contract
+      tags: [always]
+    - role: join_primary
+  vars:
+    bareplane_etcdctl:
+      - kubectl
+      - --kubeconfig
+      - /etc/kubernetes/admin.conf
+      - --request-timeout=30s
+      - -n
+      - kube-system
+      - exec
+      - "etcd-{{ bareplane_primary_control_plane }}"
+      - --
+      - etcdctl
+      - --endpoints=https://127.0.0.1:2379
+      - --cacert=/etc/kubernetes/pki/etcd/ca.crt
+      - --cert=/etc/kubernetes/pki/etcd/healthcheck-client.crt
+      - --key=/etc/kubernetes/pki/etcd/healthcheck-client.key
+      - --command-timeout=20s
+  tasks:
+    - name: Require explicit approval for exactly one non-primary control plane
+      ansible.builtin.assert:
+        that:
+          - bareplane_control_plane_retire_approved | default(false) | bool
+          - not ansible_check_mode
+          - bareplane_control_plane_node | default('') in bareplane_control_planes
+          - bareplane_control_plane_node != bareplane_primary_control_plane
+          - bareplane_control_planes | length >= 3
+        quiet: true
+        fail_msg: Use bareplane bootstrap replace-control-plane with exact approval for a non-primary member of at least three.
+
+    - name: Read the etcd member list through the primary member
+      ansible.builtin.command:
+        argv: "{{ bareplane_etcdctl + ['member', 'list', '--write-out=json'] }}"
+      changed_when: false
+      register: bareplane_retire_members
+
+    - name: Select the departing and remaining members
+      ansible.builtin.set_fact:
+        bareplane_retire_departing: "{{ (bareplane_retire_members.stdout | from_json).members | selectattr('name', 'defined') | selectattr('name', 'equalto', bareplane_control_plane_node) | list }}"
+        bareplane_retire_remaining: "{{ (bareplane_retire_members.stdout | from_json).members | rejectattr('name', 'equalto', bareplane_control_plane_node) | list }}"
+
+    - name: Require exactly the other desired members, with no learners
+      ansible.builtin.assert:
+        that:
+          - bareplane_retire_departing | length <= 1
+          - (bareplane_retire_remaining | map(attribute='name') | sort) == (bareplane_control_planes | difference([bareplane_control_plane_node]) | sort)
+          - bareplane_retire_remaining | selectattr('isLearner', 'defined') | selectattr('isLearner') | list | length == 0
+        quiet: true
+        fail_msg: Stacked etcd membership differs from the desired control planes; explicit recovery is required.
+
+    - name: Check every remaining member's health
+      ansible.builtin.command:
+        argv: "{{ bareplane_etcdctl + ['endpoint', 'health', '--endpoints=' ~ (item.clientURLs | join(',')), '--write-out=json'] }}"
+      changed_when: false
+      register: bareplane_retire_health
+      loop: "{{ bareplane_retire_remaining }}"
+      loop_control:
+        label: "{{ item.name }}"
+
+    - name: Require the remaining members to keep quorum
+      ansible.builtin.assert:
+        that:
+          - (bareplane_retire_health.results | map(attribute='stdout') | map('from_json') | flatten | selectattr('health') | list | length)
+            >= ((bareplane_retire_remaining | length) // 2 + 1)
+          - (bareplane_retire_health.results | map(attribute='stdout') | map('from_json') | flatten | rejectattr('health') | list | length) == 0
+        quiet: true
+        fail_msg: Not every remaining etcd member is healthy; removing another member could lose quorum.
+
+    - name: Read persistent volumes
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, --request-timeout=10s, get, persistentvolumes, -o, json]
+      changed_when: false
+      register: bareplane_retire_volumes
+
+    - name: Refuse to retire a control plane that holds node-pinned persistent volumes
+      ansible.builtin.assert:
+        that: >-
+          bareplane_control_plane_node not in (item.spec.nodeAffinity.required.nodeSelectorTerms | default([])
+          | map(attribute='matchExpressions') | flatten | selectattr('key', 'equalto', 'kubernetes.io/hostname')
+          | map(attribute='values') | flatten)
+        quiet: true
+        fail_msg: "Persistent volume {{ item.metadata.name }} is pinned to {{ bareplane_control_plane_node }}; migrate or back up its data first."
+      loop: "{{ (bareplane_retire_volumes.stdout | from_json)['items'] }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"
+
+    - name: Read the control-plane node
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, --request-timeout=10s, get, node, "{{ bareplane_control_plane_node }}", --ignore-not-found, -o, json]
+      changed_when: false
+      register: bareplane_retire_node
+
+    - name: Cordon and drain the control plane
+      when: bareplane_retire_node.stdout | length > 0
+      block:
+        - name: Cordon the control plane
+          ansible.builtin.command:
+            argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, --request-timeout=10s, cordon, "{{ bareplane_control_plane_node }}"]
+          changed_when: true
+
+        - name: Drain the control plane while honoring PodDisruptionBudgets
+          ansible.builtin.command:
+            argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, --request-timeout=30s, drain, "{{ bareplane_control_plane_node }}",
+                   --ignore-daemonsets, --delete-emptydir-data, --skip-wait-for-delete-timeout=60, --timeout=600s]
+          changed_when: true
+
+    - name: Remove exactly the departing etcd member
+      ansible.builtin.command:
+        argv: "{{ bareplane_etcdctl + ['member', 'remove', '%x' | format(bareplane_retire_departing[0].ID | int)] }}"
+      changed_when: true
+      when: bareplane_retire_departing | length == 1
+
+    - name: Delete the control-plane node object
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, --request-timeout=30s, delete, node, "{{ bareplane_control_plane_node }}", --wait=true]
+      changed_when: true
+      when: bareplane_retire_node.stdout | length > 0
+
+    - name: Re-read etcd membership
+      ansible.builtin.command:
+        argv: "{{ bareplane_etcdctl + ['member', 'list', '--write-out=json'] }}"
+      changed_when: false
+      register: bareplane_retired_members
+
+    - name: Require the member to be gone and the rest intact
+      ansible.builtin.assert:
+        that: ((bareplane_retired_members.stdout | from_json).members | map(attribute='name') | sort) == (bareplane_control_planes | difference([bareplane_control_plane_node]) | sort)
+        quiet: true
+        fail_msg: Etcd membership after removal is not exactly the remaining control planes.
+
+    - name: Read the remaining topology
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, --request-timeout=10s, get, nodes, -o, json]
+      changed_when: false
+      register: bareplane_retire_topology
+
+    - name: Require exactly the other desired machines to remain
+      ansible.builtin.assert:
+        that: ((bareplane_retire_topology.stdout | from_json)['items'] | map(attribute='metadata.name') | sort) == ((bareplane_control_planes + bareplane_workers) | difference([bareplane_control_plane_node]) | sort)
+        quiet: true
+        fail_msg: The remaining topology is not exactly the other desired machines.
+
+    - name: Require every remaining machine to be Ready
+      ansible.builtin.assert:
+        that: (item.status.conditions | selectattr('type', 'equalto', 'Ready') | map(attribute='status') | list) == ['True']
+        quiet: true
+        fail_msg: "{{ item.metadata.name }} is not Ready after retiring the control plane."
+      loop: "{{ (bareplane_retire_topology.stdout | from_json)['items'] }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"
