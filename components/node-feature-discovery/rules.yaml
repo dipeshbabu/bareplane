@@ -1,0 +1,25 @@
+# Bareplane's GPU discovery contract: a node with an NVIDIA display or 3D
+# controller (PCI vendor 10de, class 0300/0302) is labelled for later GPU
+# scheduling. The rule only reads discovered features; it installs no driver.
+apiVersion: nfd.k8s-sigs.io/v1alpha1
+kind: NodeFeatureRule
+metadata:
+  name: bareplane-nvidia-gpu
+  annotations:
+    bareplane.io/cluster: lab
+    bareplane.io/component: node-feature-discovery
+    argocd.argoproj.io/sync-wave: '0'
+spec:
+  rules:
+    - name: bareplane-nvidia-gpu
+      labels:
+        bareplane.io/nvidia-gpu: 'true'
+      matchFeatures:
+        - feature: pci.device
+          matchExpressions:
+            vendor:
+              op: In
+              value: ['10de']
+            class:
+              op: In
+              value: ['0300', '0302']

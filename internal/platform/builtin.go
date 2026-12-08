@@ -13,7 +13,7 @@ func Builtin() (*Registry, error) {
 		{ID: "vault", Dependencies: []string{"argocd"}, Conflicts: []string{"secrets-sops"}, Owner: GitOps, Status: Implemented, Namespace: "vault-secrets", BaseWave: -20},
 		{ID: "gpu-passthrough", Owner: Infrastructure, Status: Unavailable, BaseWave: -60},
 		{ID: "gpu-drivers", Dependencies: []string{"gpu-passthrough"}, Owner: Bootstrap, Status: Unavailable, BaseWave: -50},
-		{ID: "node-feature-discovery", Dependencies: []string{"argocd"}, Owner: GitOps, Status: Unavailable, BaseWave: -20},
+		{ID: "node-feature-discovery", Dependencies: []string{"argocd"}, Owner: GitOps, Status: Implemented, Namespace: "node-feature-discovery", BaseWave: -20},
 		{ID: "gpu-scheduling", Dependencies: []string{"argocd", "gpu-drivers", "node-feature-discovery"}, Owner: GitOps, Status: Unavailable, Profiles: []string{"ai"}, BaseWave: -10},
 		{ID: "model-cache", Dependencies: []string{"storage"}, Owner: GitOps, Status: Unavailable, BaseWave: -10},
 		{ID: "model-serving", Dependencies: []string{"gpu-scheduling", "model-cache"}, Owner: GitOps, Status: Unavailable, Profiles: []string{"ai"}, BaseWave: 0},
