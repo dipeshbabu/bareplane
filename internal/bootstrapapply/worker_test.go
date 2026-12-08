@@ -134,7 +134,7 @@ func TestWorkerReplacementRetiresThenRejoinsWithRotatedTrust(t *testing.T) {
 func TestWorkerReplacementRefusesUnsafeRequests(t *testing.T) {
 	f := workerFixture(t)
 	never := func(context.Context, Request) error { t.Fatal("unsafe replacement executed"); return nil }
-	for node, want := range map[string]string{"lab-control-1": "only workers", "lab-worker-9": "not a configured machine"} {
+	for node, want := range map[string]string{"lab-control-1": "use the control-plane replacement", "lab-worker-9": "not a configured machine"} {
 		options := f.options
 		options.ReplaceWorker = node
 		options.Runner = never

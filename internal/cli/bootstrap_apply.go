@@ -22,7 +22,9 @@ func runBootstrapApply(args []string, stdout, stderr io.Writer, dependencies ...
 		options = dependencies[0]
 	}
 	command := "apply"
-	if options.ReplaceWorker != "" {
+	if options.ReplaceWorker != "" && options.ReplaceControlPlane {
+		command = "replace-control-plane"
+	} else if options.ReplaceWorker != "" {
 		command = "replace-worker"
 	} else if options.CiliumUpgrade {
 		command = "cilium-upgrade"

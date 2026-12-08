@@ -1,10 +1,9 @@
-# Replacing a worker
+# Replacing workers and control planes
 
 Use this when a worker machine failed or must be rebuilt. The replacement must
 keep the same configured name and SSH address: topology, network or address
-changes are configuration changes and are not adopted. Control planes are
-refused here because they carry etcd members; see the separate control-plane
-workflow.
+changes are configuration changes and are not adopted. Control planes carry
+stacked etcd members and use `replace-control-plane`, described at the end.
 
 ## 1. Retire the worker
 
@@ -70,3 +69,38 @@ that workloads leave on retirement and that ordinary apply is blocked
 meanwhile. It also checks that the rejoin is refused until the new key is
 approved, and that the worker rejoins and runs workloads again before the
 health-only rerun passes.
+
+## Replacing a control plane
+
+```bash
+bareplane bootstrap etcd-snapshot --approve homelab bareplane.yaml
+bareplane bootstrap replace-control-plane --approve homelab --node homelab-control-plane-2 bareplane.yaml
+# reprovision the machine, then:
+bareplane bootstrap trust --rotate bareplane.yaml
+bareplane bootstrap replace-control-plane --approve homelab --node homelab-control-plane-2 bareplane.yaml
+```
+
+This uses the same retire, reprovision and rejoin flow and the same record,
+which is bound to the control-plane role so `replace-worker` cannot continue
+it. The additional guards are:
+
+- The cluster needs at least three control planes, and the primary is
+  refused. The primary holds the cluster's initialization and CA ownership
+  records and issues join material.
+- The retire step needs a verified [etcd snapshot](etcd-backup.md) taken in
+  the last 24 hours.
+- Through the primary's etcd member, every remaining member must match the
+  desired control planes, have no learners, and be individually healthy
+  enough to keep quorum. The departing member may be unreachable.
+- Order: refuse node-pinned volumes, then drain, then remove exactly the
+  departing etcd member by ID, then delete the Node object. It then verifies
+  that membership and topology are exactly the remaining machines and all
+  Ready.
+
+Rejoining also reruns the idempotent API VIP phase for the control planes so
+the new machine has the managed kube-vip manifest. kubeadm then joins it as a
+control plane with freshly uploaded, encrypted, short-lived certificates.
+
+CI snapshots a real three-member cluster and refuses a retire without a
+snapshot and a primary target. It then removes a member, rebuilds that VM with
+a new host key, rejoins it as an etcd member and passes the health gate.

@@ -36,6 +36,10 @@ func runBootstrapReplaceWorker(args []string, stdout, stderr io.Writer, dependen
 		}
 	}
 	if node == "" || strings.HasPrefix(node, "-") {
+		if len(dependencies) > 0 && dependencies[0].ReplaceControlPlane {
+			fmt.Fprintln(stderr, strings.Replace(replaceWorkerUsage, "replace-worker", "replace-control-plane", 1))
+			return 2
+		}
 		fmt.Fprintln(stderr, replaceWorkerUsage)
 		return 2
 	}
@@ -45,4 +49,15 @@ func runBootstrapReplaceWorker(args []string, stdout, stderr io.Writer, dependen
 	}
 	options.ReplaceWorker = node
 	return runBootstrapApply(rest, stdout, stderr, options)
+}
+
+// runBootstrapReplaceControlPlane is the control-plane variant: it also
+// removes and re-adds exactly one stacked etcd member.
+func runBootstrapReplaceControlPlane(args []string, stdout, stderr io.Writer, dependencies ...bootstrapapply.Options) int {
+	options := bootstrapapply.Options{}
+	if len(dependencies) > 0 {
+		options = dependencies[0]
+	}
+	options.ReplaceControlPlane = true
+	return runBootstrapReplaceWorker(args, stdout, stderr, options)
 }

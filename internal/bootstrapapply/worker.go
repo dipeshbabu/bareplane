@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"runtime"
 	"strings"
+	"time"
 
 	"github.com/dipeshbabu/bareplane/internal/config"
 	"github.com/dipeshbabu/bareplane/internal/project"
@@ -28,13 +29,14 @@ type WorkerReplacement struct {
 	Cluster    string `json:"cluster"`
 	Node       string `json:"node"`
 	Stage      string `json:"stage"`
+	Role       string `json:"role,omitempty"`
 	Contract   string `json:"contractSHA256"`
 	Trust      string `json:"trustSHA256"`
 	KnownHosts string `json:"knownHosts"`
 }
 
 func (r WorkerReplacement) validate() error {
-	if r.Version != 1 || r.Cluster == "" || r.Node == "" || r.Stage != "retired" || !validDigest(r.Contract) ||
+	if r.Version != 1 || r.Cluster == "" || r.Node == "" || r.Stage != "retired" || (r.Role != "" && r.Role != "control-plane") || !validDigest(r.Contract) ||
 		!validDigest(r.Trust) || len(r.KnownHosts) > sshtrust.MaximumKnownHostsSize {
 		return errors.New("worker replacement record is invalid")
 	}
@@ -114,16 +116,34 @@ func removeWorkerReplacement(configPath string) error {
 	return nil
 }
 
-// workerHostName returns the known_hosts name of a configured worker.
-func workerHostName(cfg config.Config, node string) (string, error) {
+// replacementHostName returns the known_hosts name of a replaceable machine.
+// Control planes must not be the primary, which holds the initialization and
+// CA ownership records, and need at least three members so one can leave.
+func replacementHostName(cfg config.Config, node string, controlPlane bool) (string, error) {
 	topo, err := topology.Build(cfg)
 	if err != nil {
 		return "", err
 	}
+	want := "worker"
+	if controlPlane {
+		want = "control-plane"
+		controls := 0
+		for _, machine := range topo.Machines {
+			if machine.Role == "control-plane" {
+				controls++
+			}
+		}
+		if node == primaryControlPlane(cfg) {
+			return "", fmt.Errorf("%s is the primary control plane; it holds the cluster initialization records and cannot be replaced with this workflow", node)
+		}
+		if controls < 3 {
+			return "", errors.New("control-plane replacement needs at least three control planes so etcd keeps quorum")
+		}
+	}
 	for _, machine := range topo.Machines {
 		if machine.Name == node {
-			if machine.Role != "worker" {
-				return "", fmt.Errorf("%s is a %s; only workers can be replaced with this workflow", node, machine.Role)
+			if machine.Role != want {
+				return "", fmt.Errorf("%s is a %s; use the %s replacement workflow", node, machine.Role, machine.Role)
 			}
 			address := cfg.Spec.Bootstrap.SSH.Hosts[node]
 			if address == "" {
@@ -244,4 +264,31 @@ func validLimit(limit, worker string) bool {
 		}
 	}
 	return len(parts) == 1 || parts[0] != worker
+}
+
+// requireRecentSnapshot demands a verified etcd snapshot taken within the
+// last day before an etcd member is removed.
+func requireRecentSnapshot(configPath, cluster string, now time.Time) error {
+	stateDir, err := project.InspectBootstrapState(configPath)
+	if err != nil {
+		return err
+	}
+	entries, err := os.ReadDir(filepath.Join(stateDir, SnapshotDirectory))
+	if err != nil && !errors.Is(err, os.ErrNotExist) {
+		return err
+	}
+	for _, entry := range entries {
+		id := entry.Name()
+		if !entry.IsDir() || !ValidSnapshotID(id) {
+			continue
+		}
+		taken, err := time.Parse("20060102T150405Z", id[:16])
+		if err != nil || now.Sub(taken) > 24*time.Hour || taken.Sub(now) > 5*time.Minute {
+			continue
+		}
+		if _, err := VerifySnapshot(configPath, cluster, id); err == nil {
+			return nil
+		}
+	}
+	return errors.New("removing an etcd member requires a verified etcd snapshot from the last 24 hours; run bareplane bootstrap etcd-snapshot first")
 }
