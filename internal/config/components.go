@@ -28,6 +28,9 @@ func (c Config) PlatformSelection() platform.Selection {
 	if c.Spec.Storage != nil {
 		selection.Enabled = append(selection.Enabled, "storage")
 	}
+	if c.Spec.Postgres != nil {
+		selection.Enabled = append(selection.Enabled, "postgres")
+	}
 	if c.Spec.Features.Observability || c.Spec.Observability != nil {
 		selection.Enabled = append(selection.Enabled, "observability")
 	}

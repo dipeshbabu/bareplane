@@ -8,9 +8,9 @@ CSI driver, select a default class, format disks or create workload claims.
 
 For persistent data services, use an operator-managed CSI class and backups in
 an off-host S3-compatible bucket. Keep the bucket and credentials separate from
-the cluster's storage failure domain. The current integration checks the class
-contract only; database operators, backup scheduling and restore workflows are
-not implemented by this strategy.
+the cluster's storage failure domain. This strategy checks the class
+contract only; [PostgreSQL](postgres.md) adds a database operator, scheduled
+backups and a tested restore on top of it.
 
 ```yaml
 spec:
