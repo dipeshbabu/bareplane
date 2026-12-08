@@ -33,6 +33,8 @@ func commandHelp(args []string) (string, bool) {
 		groupUsage = gitOpsUsage
 	case "upgrade":
 		groupUsage = upgradeUsage
+	case "backup":
+		groupUsage = backupUsage
 	default:
 		return "", false
 	}

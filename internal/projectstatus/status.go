@@ -8,6 +8,7 @@ import (
 	"github.com/dipeshbabu/bareplane/internal/bootstrapapply"
 	"github.com/dipeshbabu/bareplane/internal/config"
 	"github.com/dipeshbabu/bareplane/internal/project"
+	"github.com/dipeshbabu/bareplane/internal/statebackup"
 )
 
 type Report struct {
@@ -22,6 +23,7 @@ type Report struct {
 	Operation          project.TerraformOperationStatus
 	BootstrapOperation project.TerraformOperationStatus
 	Readiness          bootstrapapply.Readiness
+	LocalBackup        statebackup.Status
 	Next               string
 }
 
@@ -80,6 +82,10 @@ func Inspect(configPath string) (Report, error) {
 		return Report{}, err
 	}
 	report.Readiness, err = bootstrapapply.RecordedReadiness(configPath)
+	if err != nil {
+		return Report{}, err
+	}
+	report.LocalBackup, err = statebackup.Inspect(configPath)
 	if err != nil {
 		return Report{}, err
 	}

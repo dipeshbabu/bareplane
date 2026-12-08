@@ -45,6 +45,14 @@ func runStatus(args []string, stdout, stderr io.Writer) int {
 	} else {
 		fmt.Fprintln(stdout, "operation: none")
 	}
+	switch {
+	case !report.LocalBackup.Present:
+		fmt.Fprintln(stdout, "local-state-backup: none recorded; run 'bareplane backup create --output <directory>'")
+	case report.LocalBackup.Current:
+		fmt.Fprintf(stdout, "local-state-backup: current (%s, %s)\n", report.LocalBackup.Receipt.Archive, report.LocalBackup.Receipt.Created)
+	default:
+		fmt.Fprintf(stdout, "local-state-backup: stale; state changed since %s\n", report.LocalBackup.Receipt.Archive)
+	}
 	fmt.Fprintf(stdout, "next: %s\n", report.Next)
 	return 0
 }
