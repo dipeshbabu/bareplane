@@ -53,7 +53,10 @@ func TestCiliumUpgradeProvesPreviousVersionAndRebindsOnlyAfterSuccess(t *testing
 	f.rewrite(t, func() { f.cfg.Spec.Kubernetes.CiliumVersion = "1.20.1" })
 
 	blind := f.options
-	blind.Runner = func(context.Context, Request) error { t.Fatal("blind apply ran with a changed Cilium version"); return nil }
+	blind.Runner = func(context.Context, Request) error {
+		t.Fatal("blind apply ran with a changed Cilium version")
+		return nil
+	}
 	if err := Apply(context.Background(), blind); err == nil {
 		t.Fatal("bootstrap apply accepted a Cilium version change")
 	}
