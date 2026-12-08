@@ -39,6 +39,7 @@ type Request struct {
 	AllowUnavailableAPI bool
 	Argo                *ArgoRequest
 	KubeletServingTLS   bool
+	EtcdSnapshotID      string
 }
 
 type Runner func(context.Context, Request) error
@@ -51,6 +52,7 @@ type Options struct {
 	Check              bool
 	RecoverCredentials bool
 	KubeletServingTLS  bool
+	EtcdSnapshotID     string
 	Runner             Runner
 	Doctor             func(bootstrapdoctor.Options) doctor.Report
 	Preflight          Preflight
@@ -79,6 +81,9 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 	}
 	if options.KubeletServingTLS && options.RecoverCredentials {
 		return errors.New("serving TLS transition cannot be combined with credential recovery")
+	}
+	if options.EtcdSnapshotID != "" && (options.KubeletServingTLS || options.RecoverCredentials || !ValidSnapshotID(options.EtcdSnapshotID)) {
+		return errors.New("an etcd snapshot needs a valid identifier and cannot be combined with other maintenance")
 	}
 	if options.ConfigPath == "" {
 		options.ConfigPath = "bareplane.yaml"
@@ -172,6 +177,22 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 	if options.KubeletServingTLS && (!exists || state.Completed != len(phases) || (state.Active != "" && state.Active != "health")) {
 		return errors.New("serving TLS requires an already completed matching Kubernetes bootstrap; it cannot replay cluster formation")
 	}
+	if options.EtcdSnapshotID != "" && (!exists || state.Completed != len(phases) || (state.Active != "" && state.Active != "health")) {
+		return errors.New("an etcd snapshot requires an already completed matching Kubernetes bootstrap")
+	}
+	if options.EtcdSnapshotID != "" {
+		target, err := PrepareSnapshot(path, options.EtcdSnapshotID)
+		if err != nil {
+			return err
+		}
+		defer func() {
+			// A failed or interrupted snapshot is never kept: it may be partial
+			// and still contains Secret data.
+			if returnErr != nil {
+				_ = os.RemoveAll(target)
+			}
+		}()
+	}
 	if options.RecoverCredentials {
 		if !exists || state.Completed < 6 {
 			return errors.New("kubeconfig recovery requires recorded complete node formation")
@@ -222,7 +243,7 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 			return errors.New("private-key path contains an unsupported OpenSSH expansion")
 		}
 		request := Request{Phase: phase, BundleDir: bundle, StateDir: stateDir, PrivateKeyFile: key, KnownHostsFile: knownHosts,
-			KubeletServingTLS: options.KubeletServingTLS}
+			KubeletServingTLS: options.KubeletServingTLS, EtcdSnapshotID: options.EtcdSnapshotID}
 		if realRunner {
 			if err := validateControllerTools(ctx, request, current.Spec.Kubernetes.Version, options.LookPath); err != nil {
 				return err

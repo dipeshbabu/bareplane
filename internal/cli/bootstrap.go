@@ -9,6 +9,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"strings"
+	"time"
 
 	"github.com/dipeshbabu/bareplane/internal/bootstrapapply"
 	"github.com/dipeshbabu/bareplane/internal/bootstrapcheck"
@@ -30,6 +31,7 @@ const bootstrapUsage = `Usage:
   bareplane bootstrap reset --approve <cluster-name> --scope cluster --confirm-destructive [path]
   bareplane bootstrap recover-kubeconfig --approve <cluster-name> [path]
   bareplane bootstrap kubelet-tls --approve <cluster-name> [path]
+  bareplane bootstrap etcd-snapshot --approve <cluster-name> [path]
 
 Commands:
   render     Render the deterministic Ansible bootstrap bundle offline
@@ -42,6 +44,7 @@ Commands:
   reset      Explicitly reset and reboot a verified bootstrap-only cluster
   recover-kubeconfig  Recover a lost project credential and verify health
   kubelet-tls  Enable or renew inventory-verified kubelet serving certificates
+  etcd-snapshot  Save a verified, restore-checked etcd snapshot to private state
 `
 
 func runBootstrap(args []string, stdout, stderr io.Writer) int {
@@ -73,6 +76,13 @@ func runBootstrap(args []string, stdout, stderr io.Writer) int {
 		return runBootstrapApply(args[1:], stdout, stderr, bootstrapapply.Options{RecoverCredentials: true})
 	case "kubelet-tls":
 		return runBootstrapApply(args[1:], stdout, stderr, bootstrapapply.Options{KubeletServingTLS: true})
+	case "etcd-snapshot":
+		id, err := bootstrapapply.NewSnapshotID(time.Now())
+		if err != nil {
+			fmt.Fprintf(stderr, "bootstrap etcd-snapshot: %v\n", err)
+			return 1
+		}
+		return runBootstrapApply(args[1:], stdout, stderr, bootstrapapply.Options{EtcdSnapshotID: id})
 	default:
 		fmt.Fprintf(stderr, "unknown bootstrap command %q\n\n%s", args[0], bootstrapUsage)
 		return 2

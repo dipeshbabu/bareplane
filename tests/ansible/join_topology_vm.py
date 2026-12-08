@@ -27,6 +27,7 @@ from argo_receipt import verify_installation_rerun
 from gitops_retry import run_handoff_with_branch_retry
 from vm_resources import failure_diagnostics, host_counters
 from core_acceptance import run_core_acceptance
+from etcd_snapshot_acceptance import run_etcd_snapshot_acceptance
 
 
 IMAGE_URL = 'https://cloud-images.ubuntu.com/noble/20260826/noble-server-cloudimg-amd64.img'
@@ -77,6 +78,7 @@ def main():
     apply_mode = os.environ.get('BAREPLANE_TEST_BOOTSTRAP_APPLY') == '1'
     recovery_mode = os.environ.get('BAREPLANE_TEST_BOOTSTRAP_RECOVERY') == '1'
     kubelet_tls_mode = os.environ.get('BAREPLANE_TEST_KUBELET_TLS') == '1'
+    etcd_snapshot_mode = os.environ.get('BAREPLANE_TEST_ETCD_SNAPSHOT') == '1'
     metrics_mode = os.environ.get('BAREPLANE_TEST_METRICS_SERVER') == '1'
     dns_mode = os.environ.get('BAREPLANE_TEST_EXTERNAL_DNS') == '1'
     sops_mode = os.environ.get('BAREPLANE_TEST_SOPS_DELIVERY') == '1'
@@ -280,6 +282,8 @@ def main():
                     if (trust / '.operation.lock').exists():
                         raise RuntimeError('Serving TLS maintenance left an operation lock')
                     print('All four owned kubelets served CA-verified inventory-bound certificates; unchanged maintenance performed no approvals or kubelet restarts.', flush=True)
+                if etcd_snapshot_mode:
+                    run_etcd_snapshot_acceptance(run, REPO, config_path, trust, names, ssh, command)
                 if argocd_mode:
                     kubectl = ['kubectl', '--kubeconfig', str(trust / 'admin.conf'), '--request-timeout=10s']
 
