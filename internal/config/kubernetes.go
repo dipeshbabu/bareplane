@@ -228,3 +228,9 @@ func hasControlPlane(groups []NodeGroup) bool {
 	}
 	return false
 }
+
+// SupportedKubernetesRange returns the inclusive minimum and exclusive maximum
+// Kubernetes versions Bareplane bootstraps and plans upgrades within.
+func SupportedKubernetesRange() (minimum, exclusiveMaximum string) {
+	return minimumKubernetesVersion, maximumKubernetesVersion
+}

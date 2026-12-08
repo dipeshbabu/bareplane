@@ -31,6 +31,8 @@ func commandHelp(args []string) (string, bool) {
 		groupUsage = terraformUsage
 	case "gitops":
 		groupUsage = gitOpsUsage
+	case "upgrade":
+		groupUsage = upgradeUsage
 	default:
 		return "", false
 	}
