@@ -23,6 +23,7 @@ from observability_acceptance import run_observability_acceptance
 from vault_acceptance import run_vault_acceptance
 from storage_acceptance import run_storage_acceptance
 from existing_storage_acceptance import run_existing_storage_acceptance
+from node_feature_acceptance import run_node_feature_acceptance
 from argo_receipt import verify_installation_rerun
 from gitops_retry import run_handoff_with_branch_retry
 from vm_resources import failure_diagnostics, host_counters
@@ -95,9 +96,10 @@ def main():
     vault_mode = os.environ.get('BAREPLANE_TEST_VAULT') == '1'
     storage_mode = os.environ.get('BAREPLANE_TEST_LOCAL_STORAGE') == '1'
     existing_storage_mode = os.environ.get('BAREPLANE_TEST_EXISTING_STORAGE') == '1'
+    node_feature_mode = os.environ.get('BAREPLANE_TEST_NODE_FEATURES') == '1'
     core_mode = os.environ.get('BAREPLANE_TEST_CORE_PROFILE') == '1'
     cert_manager_mode = os.environ.get('BAREPLANE_TEST_CERT_MANAGER') == '1' or metrics_mode
-    handoff_mode = os.environ.get('BAREPLANE_TEST_GITOPS_HANDOFF') == '1' or cert_manager_mode or dns_mode or sops_mode or vault_mode or observability_mode or storage_mode or core_mode or existing_storage_mode
+    handoff_mode = os.environ.get('BAREPLANE_TEST_GITOPS_HANDOFF') == '1' or cert_manager_mode or dns_mode or sops_mode or vault_mode or observability_mode or storage_mode or core_mode or existing_storage_mode or node_feature_mode
     argocd_mode = os.environ.get('BAREPLANE_TEST_ARGOCD_INSTALL') == '1' or handoff_mode
     single_mode = recovery_mode or argocd_mode
     guests = []
@@ -429,6 +431,8 @@ def main():
                             if (repeated['metadata']['uid'] != root['metadata']['uid']
                                     or repeated['metadata']['generation'] != root['metadata']['generation']):
                                 raise RuntimeError('External storage policy caused handoff to rewrite the root')
+                        if node_feature_mode:
+                            run_node_feature_acceptance(kubectl, REPO, names)
                         if core_mode:
                             run_core_acceptance(kubectl, REPO, work, ssh, names, receipt)
                 if recovery_mode:

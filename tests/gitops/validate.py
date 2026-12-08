@@ -331,6 +331,28 @@ def main():
         for app in existing_apps:
             validator.validate(app)
         applications += existing_apps
+        nfd_root = root / 'node-feature-discovery'
+        nfd_root.mkdir()
+        nfd_config = yaml.safe_load((Path(__file__).resolve().parents[2] / 'examples/node-feature-discovery-fixture.yaml').read_bytes())
+        nfd_config['metadata']['name'] = 'false'
+        nfd_path = nfd_root / 'bareplane.yaml'
+        nfd_path.write_text(yaml.safe_dump(nfd_config), encoding='utf-8')
+        run([bareplane, 'gitops', 'render', str(nfd_path)])
+        nfd_export = nfd_root / 'gitops'
+        nfd_docs = list(yaml.safe_load_all(run([kubectl, 'kustomize', str(nfd_export / 'components/node-feature-discovery')])))
+        for definition in nfd_docs:
+            if definition['kind'] == 'CustomResourceDefinition':
+                for version in definition['spec']['versions']:
+                    custom_validators[definition['spec']['group'] + '/' + version['name'], definition['spec']['names']['kind']] = \
+                        jsonschema.Draft4Validator(strict_schema(copy.deepcopy(version['schema']['openAPIV3Schema'])))
+        nfd_custom = [obj for obj in nfd_docs if obj['apiVersion'].startswith('nfd.k8s-sigs.io/')]
+        assert [obj['metadata']['name'] for obj in nfd_custom] == ['bareplane-nvidia-gpu']
+        custom_resources += nfd_custom
+        documents += [obj for obj in nfd_docs if not obj['apiVersion'].startswith('nfd.k8s-sigs.io/')]
+        nfd_apps = list(yaml.safe_load_all(run([kubectl, 'kustomize', str(nfd_export / nfd_config['spec']['gitops']['rootPath'])])))
+        for app in nfd_apps:
+            validator.validate(app)
+        applications += nfd_apps
         for kind in ['SecretStore', 'ExternalSecret']:
             script = vault_configmap['data']['resource.customizations.health.external-secrets.io_' + kind]
             for status, expected in [('True', 'Healthy'), ('False', 'Degraded'), ('Unknown', 'Progressing')]:

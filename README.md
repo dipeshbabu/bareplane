@@ -106,6 +106,7 @@ The `minimal` profile starts with Argo CD. Use [explicit component selections](d
 - [cert-manager](docs/certificates.md), [Metrics Server](docs/metrics-server.md), and [External DNS](docs/dns.md)
 - [SOPS](docs/sops.md) and [external Vault](docs/vault.md) secret delivery
 - [Observability](docs/observability.md) and [retained local storage](docs/storage.md)
+- [Node Feature Discovery](docs/node-feature-discovery.md) hardware labels, including an NVIDIA GPU node rule
 
 Each integration has configuration and dependency requirements. AI/GPU and data profiles, broad storage systems, and upgrades remain future work.
 

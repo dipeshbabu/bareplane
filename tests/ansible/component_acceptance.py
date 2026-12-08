@@ -13,7 +13,7 @@ class ComponentAcceptance:
     def __init__(self, kubectl, repository, component):
         if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('BAREPLANE_DISPOSABLE_VM') != '1':
             raise RuntimeError('Component acceptance is restricted to disposable GitHub runners')
-        if component not in {'cert-manager', 'metrics-server', 'external-dns', 'secrets-sops', 'vault', 'observability', 'storage', 'storage-existing'}:
+        if component not in {'cert-manager', 'metrics-server', 'external-dns', 'secrets-sops', 'vault', 'observability', 'storage', 'storage-existing', 'node-feature-discovery'}:
             raise RuntimeError('Unknown disposable component fixture')
         logical = 'storage' if component == 'storage-existing' else component
         fixture = 'existing-storage' if component == 'storage-existing' else component
