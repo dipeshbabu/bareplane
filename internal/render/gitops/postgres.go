@@ -44,10 +44,6 @@ func renderPostgres(cfg config.Config, files map[string][]byte) error {
 		}
 		return value
 	}
-	clusterMetadata := metadata(config.PostgresClusterName, "0", true)
-	// The operator's mutating webhook fills defaulted Cluster fields. Diff the
-	// webhook-admitted dry run, not the raw Git object, so defaults are not drift.
-	clusterMetadata["annotations"].(map[string]string)["argocd.argoproj.io/compare-options"] = "ServerSideDiff=true,IncludeMutationWebhook=true"
 	namespace := metadata(config.PostgresNamespace, "-30", false)
 	namespace["labels"] = map[string]string{"pod-security.kubernetes.io/enforce": "restricted"}
 	s3 := map[string]any{
@@ -68,7 +64,7 @@ func renderPostgres(cfg config.Config, files map[string][]byte) error {
 		{"apiVersion": "v1", "kind": "Namespace", "metadata": namespace},
 		{"apiVersion": "barmancloud.cnpg.io/v1", "kind": "ObjectStore", "metadata": metadata(PostgresObjectStore, "0", true),
 			"spec": map[string]any{"retentionPolicy": fmt.Sprintf("%dd", settings.Backup.RetentionDays), "configuration": configuration}},
-		{"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster", "metadata": clusterMetadata,
+		{"apiVersion": "postgresql.cnpg.io/v1", "kind": "Cluster", "metadata": metadata(config.PostgresClusterName, "0", true),
 			"spec": map[string]any{
 				"instances": settings.Instances, "imageName": PostgresImage, "primaryUpdateStrategy": "unsupervised",
 				"storage": map[string]any{"size": fmt.Sprintf("%dGi", settings.StorageGiB), "storageClass": storage.ClassName},

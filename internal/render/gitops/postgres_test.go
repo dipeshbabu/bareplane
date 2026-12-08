@@ -99,15 +99,16 @@ func TestPostgresPayloadIsPinnedAndReferencesOnlySecretNames(t *testing.T) {
 	for _, expected := range []string{
 		"destinationPath: s3://bareplane-ci/lab/", "endpointURL: https://192.0.2.1:9443", "storageClass: lab-dynamic-csi",
 		"name: postgres-backup-s3", "key: ACCESS_KEY_ID", "key: ACCESS_SECRET_KEY", "isWALArchiver: true", "retentionPolicy: 7d",
-		"immediate: true", "method: plugin", "argocd.argoproj.io/compare-options: ServerSideDiff=true,IncludeMutationWebhook=true", "imageName: " + PostgresImage, "instances: 2", "size: 1Gi",
+		"immediate: true", "method: plugin", "imageName: " + PostgresImage, "instances: 2", "size: 1Gi",
 	} {
 		if !strings.Contains(cluster, expected) {
 			t.Fatalf("postgres cluster payload lacks %q", expected)
 		}
 	}
 	app := string(files["examples/gitops/postgres-root/applications/postgres.yaml"])
-	if !strings.Contains(app, "cnpg-mutating-webhook-configuration") || !strings.Contains(app, "RespectIgnoreDifferences=true") || !strings.Contains(app, "namespace: cnpg-system") {
-		t.Fatal("postgres Application must ignore only operator-injected webhook CA bundles")
+	if !strings.Contains(app, "cnpg-mutating-webhook-configuration") || !strings.Contains(app, "RespectIgnoreDifferences=true") || !strings.Contains(app, "namespace: cnpg-system") ||
+		!strings.Contains(app, "argocd.argoproj.io/compare-options: ServerSideDiff=true,IncludeMutationWebhook=true") {
+		t.Fatal("postgres Application must diff through the webhook and ignore only operator-injected CA bundles")
 	}
 }
 

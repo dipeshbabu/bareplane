@@ -1,6 +1,7 @@
 """CloudNativePG backup, WAL archive and restore drill on disposable KVM nodes."""
 
 import base64
+import json
 import time
 
 import yaml
@@ -22,6 +23,27 @@ def wait_for(predicate, message, timeout=600):
         if time.monotonic() >= deadline:
             raise RuntimeError(message)
         time.sleep(3)
+
+
+def drift(desired, live, path=''):
+    """Paths where the live object lacks or differs from a desired value."""
+    if isinstance(desired, dict) and isinstance(live, dict):
+        return [item for key, value in desired.items() for item in drift(value, live.get(key), path + '/' + key)]
+    if isinstance(desired, list) and isinstance(live, list) and len(desired) == len(live):
+        return [item for index, value in enumerate(desired) for item in drift(value, live[index], path + '/' + str(index))]
+    return [] if desired == live else [path]
+
+
+def report_cluster_drift(api, rendered):
+    # The Cluster spec carries only public fixture values and Secret names.
+    try:
+        desired = next(obj for obj in rendered if obj['kind'] == 'Cluster')
+        live = api('get', 'cluster.postgresql.cnpg.io', desired['metadata']['name'], '-n', NAMESPACE, '-o', 'json')
+        print('Disposable Cluster spec paths differing from Git: ' + json.dumps(drift(desired['spec'], live.get('spec', {}))), flush=True)
+        print('Disposable Cluster field managers: ' + json.dumps([dict(manager=entry.get('manager'), operation=entry.get('operation'))
+                                                                  for entry in live['metadata'].get('managedFields', [])]), flush=True)
+    except (RuntimeError, KeyError, StopIteration):
+        print('Disposable Cluster drift diagnostics unavailable.', flush=True)
 
 
 def run_postgres_acceptance(kubectl, repository, work, ssh, names):
@@ -63,7 +85,11 @@ def run_postgres_acceptance(kubectl, repository, work, ssh, names):
         command('create', '-f', '-', data=dict(apiVersion='v1', kind='Secret', metadata=dict(name=ca_reference['name'], namespace=NAMESPACE),
                                               type='Opaque', data={ca_reference['key']: base64.b64encode(server.ca).decode()}))
         component.create()
-        component.wait_application()
+        try:
+            component.wait_application()
+        except RuntimeError:
+            report_cluster_drift(api, rendered)
+            raise
         cluster = api('get', 'cluster.postgresql.cnpg.io', 'bareplane-postgres', '-n', NAMESPACE, '-o', 'json')
         if cluster['status'].get('readyInstances') != 2:
             raise RuntimeError('Postgres did not report both instances ready')

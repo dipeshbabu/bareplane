@@ -63,8 +63,8 @@ One Argo Application, `<cluster>-postgres`, owns three things:
   UTC. It also takes one backup as soon as it is created.
 
 The operator injects its own webhook CA bundle at runtime, and Argo ignores
-only those fields. Argo diffs the Cluster server-side, through the operator's
-mutating webhook, so fields the operator fills in by default are not reported
+only those fields. The Application asks Argo to diff server-side, through the
+operator's mutating webhook, so fields the operator fills in by default are not reported
 as drift. Argo reports the Cluster healthy only in CloudNativePG's
 `Cluster in healthy state` phase. Pruning stays disabled, so removing the
 component from Git never deletes the database or its volumes.
