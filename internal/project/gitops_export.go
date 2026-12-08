@@ -228,3 +228,36 @@ func RequireGitOpsExport(configPath, cluster string, files map[string][]byte) (s
 	}
 	return destination, nil
 }
+
+// ReadGitOpsExport returns the files of the existing intact export for
+// cluster, or ok=false when no export exists yet. Edited, extra, missing or
+// redirected exports are refused. It never writes.
+func ReadGitOpsExport(configPath, cluster string) (files map[string][]byte, ok bool, err error) {
+	destination, err := GitOpsExportDirectory(configPath)
+	if err != nil {
+		return nil, false, err
+	}
+	if _, err := os.Lstat(destination); errors.Is(err, os.ErrNotExist) {
+		return nil, false, nil
+	}
+	if err := verifyGitOpsExport(destination, cluster); err != nil {
+		return nil, false, fmt.Errorf("existing GitOps export is not an intact Bareplane export for this cluster: %w", err)
+	}
+	data, err := readExportFile(filepath.Join(destination, gitOpsExportManifest), 1<<20)
+	if err != nil {
+		return nil, false, err
+	}
+	var manifest exportManifest
+	if err := json.Unmarshal(data, &manifest); err != nil {
+		return nil, false, ErrUnmanagedDestination
+	}
+	files = make(map[string][]byte, len(manifest.Files))
+	for name := range manifest.Files {
+		content, err := readExportFile(filepath.Join(destination, filepath.FromSlash(name)), maxGitOpsFileBytes)
+		if err != nil {
+			return nil, false, err
+		}
+		files[name] = content
+	}
+	return files, true, nil
+}

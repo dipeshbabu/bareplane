@@ -307,3 +307,12 @@ func (h *idHeap) Pop() any {
 	*h = previous[:len(previous)-1]
 	return value
 }
+
+// BaseWaves returns each registered component's base synchronization wave.
+func (r *Registry) BaseWaves() map[string]int {
+	waves := make(map[string]int, len(r.components))
+	for id, component := range r.components {
+		waves[id] = component.BaseWave
+	}
+	return waves
+}
