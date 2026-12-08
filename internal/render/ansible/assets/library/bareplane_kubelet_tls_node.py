@@ -81,7 +81,7 @@ def wait_process_contract(identity):
             time.sleep(0.1)
 
 
-def inspect(identity, node, primary, vip):
+def inspect(identity, node, primary, vip, rebase=False):
     require(os.geteuid() == 0 and re.fullmatch(r'[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?', identity['name'])
             and re.fullmatch('[0-9a-f]{64}', identity['ca_sha256']), 'Invalid root-owned serving-TLS identity')
     if primary:
@@ -123,11 +123,52 @@ def inspect(identity, node, primary, vip):
         require(set(state) == {'stage', 'originalSHA256', 'targetSHA256'} and state['stage'] in {'prepared', 'configured', 'complete'}
                 and all(re.fullmatch('[0-9a-f]{64}', state[key]) for key in ['originalSHA256', 'targetSHA256']),
                 'Serving-TLS node receipt is incomplete or invalid')
-        require(fingerprint(config) in {state['originalSHA256'], state['targetSHA256']}, 'Kubelet configuration drifted after TLS intent')
-        require(state['stage'] == 'prepared' or fingerprint(config) == state['targetSHA256'], 'Configured kubelet was rolled back outside owned recovery')
-        backup = private_read(STATE / 'kubelet-config-before-tls.yaml')
-        require(backup is not None and fingerprint(backup) == state['originalSHA256'], 'Private kubelet configuration backup changed')
+        if not rebase:
+            require(fingerprint(config) in {state['originalSHA256'], state['targetSHA256']}, 'Kubelet configuration drifted after TLS intent')
+            require(state['stage'] == 'prepared' or fingerprint(config) == state['targetSHA256'], 'Configured kubelet was rolled back outside owned recovery')
+            backup = private_read(STATE / 'kubelet-config-before-tls.yaml')
+            require(backup is not None and fingerprint(backup) == state['originalSHA256'], 'Private kubelet configuration backup changed')
     return config, record
+
+
+def transition_candidates(original):
+    candidates = {original + b'serverTLSBootstrap: true\n'}
+    lines = original.splitlines(keepends=True)
+    if lines.count(b'serverTLSBootstrap: false\n') == 1:
+        candidates.add(b''.join(b'serverTLSBootstrap: true\n' if line == b'serverTLSBootstrap: false\n' else line for line in lines))
+    if lines.count(b'serverTLSBootstrap: true\n') == 1:
+        candidates.add(original)
+    return candidates
+
+
+def rebase(original, target, record, identity):
+    """Carry a completed serving-TLS transition onto kubeadm's upgraded config.
+
+    `kubeadm upgrade` rewrites config.yaml from the cluster's kubelet-config
+    ConfigMap, dropping the node-local serverTLSBootstrap setting. Accept the
+    new bytes as the new original only for a completed (or the same
+    interrupted) transition, then reapply exactly the reviewed single field.
+    """
+    require(record.original is not None, 'Serving TLS was never enabled on this node')
+    require(isinstance(original, bytes) and isinstance(target, bytes) and 0 < len(original) <= LIMIT and 0 < len(target) <= LIMIT
+            and target in transition_candidates(original), 'Serving-TLS rebase would change unrelated kubelet bytes')
+    state = record.data['state']
+    current = configuration()
+    # Only an unfinished rebase onto these exact bytes resumes. kubeadm often
+    # restores the exact pre-TLS bytes, which match a completed record too.
+    resuming = (state['stage'] != 'complete' and state['originalSHA256'] == fingerprint(original)
+                and state['targetSHA256'] == fingerprint(target))
+    if not resuming:
+        require(state['stage'] == 'complete', 'Only a completed serving-TLS transition can follow a Kubernetes upgrade')
+        if fingerprint(current) == state['targetSHA256']:
+            return False
+        require(current == original, 'Kubelet configuration differs from the upgraded configuration that was planned')
+        record.save(dict(stage='prepared', originalSHA256=fingerprint(original), targetSHA256=fingerprint(target)))
+    backup = STATE / 'kubelet-config-before-tls.yaml'
+    previous = private_read(backup)
+    if previous != original:
+        publish(backup, original, previous)
+    return configure(original, target, record, identity)
 
 
 def configure(original, target, record, identity):
@@ -135,13 +176,7 @@ def configure(original, target, record, identity):
     # write can change only the one plain root-level setting, preserving bytes.
     require(isinstance(original, bytes) and isinstance(target, bytes) and 0 < len(target) <= LIMIT,
             'Invalid serving-TLS configuration payload')
-    candidates = {original + b'serverTLSBootstrap: true\n'}
-    lines = original.splitlines(keepends=True)
-    if lines.count(b'serverTLSBootstrap: false\n') == 1:
-        candidates.add(b''.join(b'serverTLSBootstrap: true\n' if line == b'serverTLSBootstrap: false\n' else line for line in lines))
-    if lines.count(b'serverTLSBootstrap: true\n') == 1:
-        candidates.add(original)
-    require(target in candidates, 'Serving-TLS transition would change unrelated kubelet bytes')
+    require(target in transition_candidates(original), 'Serving-TLS transition would change unrelated kubelet bytes')
     current = configuration()
     if record.original is None:
         require(current == original and current != target, 'Existing serving-TLS configuration cannot be implicitly adopted')
@@ -187,7 +222,7 @@ def configure(original, target, record, identity):
 def main():
     from ansible.module_utils.basic import AnsibleModule
     module = AnsibleModule(argument_spec=dict(
-        operation=dict(type='str', choices=['inspect', 'configure'], required=True),
+        operation=dict(type='str', choices=['inspect', 'configure', 'rebase'], required=True),
         approved=dict(type='bool', default=False), identity=dict(type='dict', required=True), node=dict(type='dict', required=True),
         primary=dict(type='bool', default=False), vip=dict(type='str', required=True),
         original=dict(type='str', no_log=True), target_hex=dict(type='str', no_log=True),
@@ -211,10 +246,13 @@ def main():
         descriptor = os.open(lock_path, os.O_CREAT | os.O_RDWR | os.O_NOFOLLOW | os.O_NONBLOCK, 0o600)
         with os.fdopen(descriptor, 'rb') as lock:
             fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            _, record = inspect(p['identity'], p['node'], p['primary'], p['vip'])
+            _, record = inspect(p['identity'], p['node'], p['primary'], p['vip'], rebase=p['operation'] == 'rebase')
             require(len(p['original']) <= 90000 and len(p['target_hex']) <= LIMIT * 2, 'Serving-TLS transfer exceeds its bounded size')
             original, target = base64.b64decode(p['original'], validate=True), bytes.fromhex(p['target_hex'])
-            changed = configure(original, target, record, p['identity'])
+            if p['operation'] == 'rebase':
+                changed = rebase(original, target, record, p['identity'])
+            else:
+                changed = configure(original, target, record, p['identity'])
         module.exit_json(changed=changed, configured=True)
     except NodeTLSRefusal as error:
         module.fail_json(msg=str(error) + '; private backup and intent were retained for approved retry')

@@ -240,13 +240,6 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 		if err := proveKubernetesUpgrade(cfg, options.KubernetesUpgradeFrom, state.Contract); err != nil {
 			return err
 		}
-		stateDir, err := project.InspectBootstrapState(path)
-		if err != nil {
-			return err
-		}
-		if err := refuseServingTLSReceipts(stateDir); err != nil {
-			return err
-		}
 		if _, upgrading, _ := ReadKubernetesUpgrade(path); !upgrading {
 			if err := requireRecentSnapshot(path, cfg.Metadata.Name, time.Now()); err != nil {
 				return err

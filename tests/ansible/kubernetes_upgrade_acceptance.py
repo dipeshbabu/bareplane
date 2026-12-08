@@ -27,7 +27,7 @@ def install_previous_kubectl(run, work):
     return directory
 
 
-def run_kubernetes_upgrade_acceptance(run, repo, config_path, trust, names, apply_command, write_yaml, previous_kubectl):
+def run_kubernetes_upgrade_acceptance(run, repo, config_path, trust, names, apply_command, write_yaml, previous_kubectl, ssh):
     bareplane = repo / 'bin/bareplane'
     kubectl = ['kubectl', '--kubeconfig', str(trust / 'admin.conf'), '--request-timeout=20s']
 
@@ -37,6 +37,13 @@ def run_kubernetes_upgrade_acceptance(run, repo, config_path, trust, names, appl
 
     if set(kubelet_versions().values()) != {'v' + PREVIOUS}:
         raise RuntimeError('The disposable cluster did not start on the previous Kubernetes version')
+    # Enable kubelet serving TLS first: kubeadm upgrade rewrites the kubelet
+    # configuration, so the upgrade must carry the reviewed setting across.
+    tls = [bareplane, 'bootstrap', 'kubelet-tls', '--approve', 'lab', config_path]
+    run(tls)
+    receipts = {path.name: path.read_bytes() for path in trust.glob('kubelet-tls-*.json')}
+    if len(receipts) != len(names):
+        raise RuntimeError('Serving TLS did not record every node before the upgrade')
     run([bareplane, 'bootstrap', 'etcd-snapshot', '--approve', 'lab', config_path])
     before = json.loads((trust / 'progress.json').read_text())
 
@@ -73,6 +80,32 @@ def run_kubernetes_upgrade_acceptance(run, repo, config_path, trust, names, appl
         if unschedulable:
             raise RuntimeError('A node remained cordoned after the upgrade: ' + name)
 
+    evidence = {}
+    for name in names:
+        # Only non-secret flag lines, digests, timestamps and record stage.
+        script = r"""set -e
+cfg=/var/lib/kubelet/config.yaml
+rec=/var/lib/bareplane/bootstrap/kubelet-tls.json
+echo "flags=$(grep -n serverTLSBootstrap $cfg | tr '
+' ';')"
+echo "config_sha=$(sha256sum $cfg | cut -c1-16) mtime=$(stat -c %y $cfg)"
+echo "backup_sha=$(sha256sum /var/lib/bareplane/bootstrap/kubelet-config-before-tls.yaml | cut -c1-16)"
+python3 -c 'import json;s=json.load(open("'$rec'"))["state"];print("record", s["stage"], s["originalSHA256"][:16], s["targetSHA256"][:16])'
+echo "kubelet_started=$(systemctl show kubelet -p ActiveEnterTimestamp --value) now=$(date)"
+"""
+        evidence[name] = ssh(name, 'sh -s', input=script, capture_output=True, text=True).stdout.strip()
+    print(json.dumps(evidence, indent=2), flush=True)
+    for name in names:
+        if 'serverTLSBootstrap: true' not in evidence[name] or 'record complete' not in evidence[name]:
+            raise RuntimeError('Serving TLS was not carried across the upgrade on ' + name + ': ' + evidence[name])
+    pids = {name: ssh(name, 'systemctl show kubelet --property=MainPID --value', capture_output=True, text=True).stdout.strip() for name in names}
+    run(tls)
+    if {path.name: path.read_bytes() for path in trust.glob('kubelet-tls-*.json')} != receipts:
+        raise RuntimeError('Serving TLS needed new approvals after the upgrade')
+    for name in names:
+        if ssh(name, 'systemctl show kubelet --property=MainPID --value', capture_output=True, text=True).stdout.strip() != pids[name]:
+            raise RuntimeError('A post-upgrade serving-TLS rerun restarted a kubelet')
+
     repeat = run(apply_command, capture_output=True, text=True).stdout
     if re.findall(r'^PASS\s+(\S+)', repeat, re.M) != ['health']:
         raise RuntimeError('Health-only apply did not pass after the Kubernetes upgrade')
@@ -80,4 +113,4 @@ def run_kubernetes_upgrade_acceptance(run, repo, config_path, trust, names, appl
     if 'SKIP' not in again:
         raise RuntimeError('A repeated Kubernetes upgrade was not a no-op')
     print('Rolling kubeadm upgrade ' + PREVIOUS + ' -> ' + TARGET + ' completed on every node, primary first, with '
-          'ownership markers rebound, health verified and an idempotent rerun.', flush=True)
+          'ownership markers rebound, kubelet serving TLS carried across without new approvals, health verified and an idempotent rerun.', flush=True)
