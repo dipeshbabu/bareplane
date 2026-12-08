@@ -32,6 +32,7 @@ const bootstrapUsage = `Usage:
   bareplane bootstrap recover-kubeconfig --approve <cluster-name> [path]
   bareplane bootstrap kubelet-tls --approve <cluster-name> [path]
   bareplane bootstrap etcd-snapshot --approve <cluster-name> [path]
+  bareplane bootstrap cilium-upgrade --approve <cluster-name> [path]
 
 Commands:
   render     Render the deterministic Ansible bootstrap bundle offline
@@ -45,6 +46,7 @@ Commands:
   recover-kubeconfig  Recover a lost project credential and verify health
   kubelet-tls  Enable or renew inventory-verified kubelet serving certificates
   etcd-snapshot  Save a verified, restore-checked etcd snapshot to private state
+  cilium-upgrade  Upgrade bootstrap-owned Cilium to the configured reviewed version
 `
 
 func runBootstrap(args []string, stdout, stderr io.Writer) int {
@@ -76,6 +78,8 @@ func runBootstrap(args []string, stdout, stderr io.Writer) int {
 		return runBootstrapApply(args[1:], stdout, stderr, bootstrapapply.Options{RecoverCredentials: true})
 	case "kubelet-tls":
 		return runBootstrapApply(args[1:], stdout, stderr, bootstrapapply.Options{KubeletServingTLS: true})
+	case "cilium-upgrade":
+		return runBootstrapApply(args[1:], stdout, stderr, bootstrapapply.Options{CiliumUpgrade: true})
 	case "etcd-snapshot":
 		id, err := bootstrapapply.NewSnapshotID(time.Now())
 		if err != nil {

@@ -110,9 +110,13 @@ func verifyBundle(configPath string, cfg config.Config) (string, string, error) 
 	if seen != len(files) {
 		return "", "", errors.New("bootstrap bundle is incomplete; rerender it")
 	}
-	// Bind semantic bootstrap inputs, not implementation bytes: a reviewed new
-	// Bareplane binary can fix a phase after rerendering without adopting a new
-	// cluster/network/topology. Private key contents are never read or hashed.
+	return bundle, contractDigest(cfg, files), nil
+}
+
+// Bind semantic bootstrap inputs, not implementation bytes: a reviewed new
+// Bareplane binary can fix a phase after rerendering without adopting a new
+// cluster/network/topology. Private key contents are never read or hashed.
+func contractDigest(cfg config.Config, files map[string][]byte) string {
 	hash := sha256.New()
 	for _, name := range []string{ansible.InventoryFilename, "group_vars/all/cluster.yaml"} {
 		fmt.Fprintf(hash, "%d:", len(files[name]))
@@ -120,7 +124,16 @@ func verifyBundle(configPath string, cfg config.Config) (string, string, error) 
 	}
 	key := cfg.Spec.Bootstrap.SSH.PrivateKeyFile
 	fmt.Fprintf(hash, "%d:%s", len(key), key)
-	return bundle, hex.EncodeToString(hash.Sum(nil)), nil
+	return hex.EncodeToString(hash.Sum(nil))
+}
+
+// contractFor renders cfg in memory and returns its semantic contract digest.
+func contractFor(cfg config.Config) (string, error) {
+	files, err := ansible.RenderBundle(cfg)
+	if err != nil {
+		return "", errors.New("cannot render the approved bootstrap contract")
+	}
+	return contractDigest(cfg, files), nil
 }
 
 func fileFingerprint(path string, limit int64) (string, error) {

@@ -22,7 +22,9 @@ func runBootstrapApply(args []string, stdout, stderr io.Writer, dependencies ...
 		options = dependencies[0]
 	}
 	command := "apply"
-	if options.EtcdSnapshotID != "" {
+	if options.CiliumUpgrade {
+		command = "cilium-upgrade"
+	} else if options.EtcdSnapshotID != "" {
 		command = "etcd-snapshot"
 	} else if options.KubeletServingTLS {
 		command = "kubelet-tls"
@@ -61,7 +63,9 @@ func runBootstrapApply(args []string, stdout, stderr io.Writer, dependencies ...
 		}
 		return 1
 	}
-	if options.EtcdSnapshotID != "" {
+	if options.CiliumUpgrade {
+		fmt.Fprintln(stdout, "bootstrap-owned Cilium matches the configured reviewed version and cluster health is verified")
+	} else if options.EtcdSnapshotID != "" {
 		record, err := bootstrapapply.VerifySnapshot(options.ConfigPath, *approval, options.EtcdSnapshotID)
 		if err != nil {
 			fmt.Fprintf(stderr, "bootstrap etcd-snapshot: %v\n", err)
