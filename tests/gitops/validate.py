@@ -353,6 +353,30 @@ def main():
         for app in nfd_apps:
             validator.validate(app)
         applications += nfd_apps
+        postgres_root = root / 'postgres'
+        postgres_root.mkdir()
+        postgres_config = yaml.safe_load((Path(__file__).resolve().parents[2] / 'examples/postgres-fixture.yaml').read_bytes())
+        postgres_config['metadata']['name'] = 'false'
+        postgres_config['spec']['postgres']['backup']['credentialsSecret'] = '123'
+        postgres_path = postgres_root / 'bareplane.yaml'
+        postgres_path.write_text(yaml.safe_dump(postgres_config), encoding='utf-8')
+        run([bareplane, 'gitops', 'render', str(postgres_path)])
+        postgres_export = postgres_root / 'gitops'
+        postgres_docs = list(yaml.safe_load_all(run([kubectl, 'kustomize', str(postgres_export / 'components/postgres')])))
+        for definition in postgres_docs:
+            if definition['kind'] == 'CustomResourceDefinition':
+                for version in definition['spec']['versions']:
+                    custom_validators[definition['spec']['group'] + '/' + version['name'], definition['spec']['names']['kind']] =                         jsonschema.Draft4Validator(strict_schema(copy.deepcopy(version['schema']['openAPIV3Schema'])))
+        postgres_groups = ('postgresql.cnpg.io/', 'barmancloud.cnpg.io/', 'cert-manager.io/')
+        postgres_custom = [obj for obj in postgres_docs if obj['apiVersion'].startswith(postgres_groups)]
+        assert {obj['kind'] for obj in postgres_custom} == {'Cluster', 'ObjectStore', 'ScheduledBackup', 'Issuer', 'Certificate'}
+        assert not any(obj['kind'] == 'Secret' and obj['metadata']['name'] != 'plugin-barman-cloud-5kkd8f288d' for obj in postgres_docs)
+        custom_resources += postgres_custom
+        documents += [obj for obj in postgres_docs if not obj['apiVersion'].startswith(postgres_groups)]
+        postgres_apps = list(yaml.safe_load_all(run([kubectl, 'kustomize', str(postgres_export / postgres_config['spec']['gitops']['rootPath'])])))
+        for app in postgres_apps:
+            validator.validate(app)
+        applications += postgres_apps
         for kind in ['SecretStore', 'ExternalSecret']:
             script = vault_configmap['data']['resource.customizations.health.external-secrets.io_' + kind]
             for status, expected in [('True', 'Healthy'), ('False', 'Degraded'), ('Unknown', 'Progressing')]:

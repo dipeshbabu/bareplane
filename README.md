@@ -107,8 +107,9 @@ The `minimal` profile starts with Argo CD. Use [explicit component selections](d
 - [SOPS](docs/sops.md) and [external Vault](docs/vault.md) secret delivery
 - [Observability](docs/observability.md) and [retained local storage](docs/storage.md)
 - [Node Feature Discovery](docs/node-feature-discovery.md) hardware labels, including an NVIDIA GPU node rule
+- [PostgreSQL](docs/postgres.md) with off-host Barman Cloud backups and a tested restore
 
-Each integration has configuration and dependency requirements. AI/GPU and data profiles, broad storage systems, and upgrades remain future work.
+Each integration has configuration and dependency requirements. The AI/GPU and data profiles remain unavailable until all of their components are implemented and verified.
 
 The [core convergence guide](docs/core-profile.md) covers the tested combination of certificates, metrics, observability and retained local storage.
 

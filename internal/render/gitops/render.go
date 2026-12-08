@@ -109,6 +109,11 @@ func Render(cfg config.Config) (map[string][]byte, error) {
 				return nil, err
 			}
 		}
+		if component.ID == "postgres" {
+			if err := renderPostgres(cfg, files); err != nil {
+				return nil, err
+			}
+		}
 	}
 	for _, component := range components {
 		if component.ID == "secrets-sops" {
@@ -214,6 +219,20 @@ func application(cfg config.Config, component, sourcePath, wave string, namespac
 	if component == "metrics-server" {
 		result["spec"].(map[string]any)["ignoreDifferences"] = []map[string]any{
 			{"group": "apiregistration.k8s.io", "kind": "APIService", "name": "v1beta1.metrics.k8s.io", "jsonPointers": []string{"/spec/caBundle"}},
+		}
+		policy := result["spec"].(map[string]any)["syncPolicy"].(map[string]any)
+		policy["syncOptions"] = append(policy["syncOptions"].([]string), "RespectIgnoreDifferences=true")
+	}
+	if component == "postgres" {
+		// CloudNativePG's mutating webhook defaults Cluster fields. Argo reads
+		// this compare option from the Application, and then diffs the
+		// webhook-admitted dry run so those defaults are not reported as drift.
+		result["metadata"].(map[string]any)["annotations"].(map[string]string)["argocd.argoproj.io/compare-options"] = "ServerSideDiff=true,IncludeMutationWebhook=true"
+		// The CloudNativePG operator injects its self-generated webhook CA at
+		// runtime; Git owns every other field of these configurations.
+		result["spec"].(map[string]any)["ignoreDifferences"] = []map[string]any{
+			{"group": "admissionregistration.k8s.io", "kind": "MutatingWebhookConfiguration", "name": "cnpg-mutating-webhook-configuration", "jqPathExpressions": []string{".webhooks[].clientConfig.caBundle"}},
+			{"group": "admissionregistration.k8s.io", "kind": "ValidatingWebhookConfiguration", "name": "cnpg-validating-webhook-configuration", "jqPathExpressions": []string{".webhooks[].clientConfig.caBundle"}},
 		}
 		policy := result["spec"].(map[string]any)["syncPolicy"].(map[string]any)
 		policy["syncOptions"] = append(policy["syncOptions"].([]string), "RespectIgnoreDifferences=true")

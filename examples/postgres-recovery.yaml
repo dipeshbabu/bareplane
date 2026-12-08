@@ -1,0 +1,33 @@
+# Restore the Bareplane-owned Postgres cluster from its off-host object store
+# into a new, separately named Cluster. Apply it only after reviewing the target
+# point; the source cluster and its archive are never modified. CI applies this
+# exact file in the disposable Postgres drill.
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: bareplane-postgres-restore
+  namespace: data-postgres
+spec:
+  instances: 1
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:549fb90bb0f5ec531b2e26fb3181f94f616e57d3e9661437522f0532860672c9
+  storage:
+    size: 1Gi
+    storageClass: lab-dynamic-csi
+  affinity:
+    tolerations:
+      - key: node-role.kubernetes.io/control-plane
+        operator: Exists
+        effect: NoSchedule
+  bootstrap:
+    recovery:
+      source: origin
+      # To stop at a point in time, add for example:
+      # recoveryTarget:
+      #   targetTime: "2026-12-08 10:00:00+00"
+  externalClusters:
+    - name: origin
+      plugin:
+        name: barman-cloud.cloudnative-pg.io
+        parameters:
+          barmanObjectName: bareplane-postgres-backup
+          serverName: bareplane-postgres

@@ -1,0 +1,93 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+    bareplane.io/cluster: lab
+    bareplane.io/component: postgres
+  labels:
+    pod-security.kubernetes.io/enforce: restricted
+  name: data-postgres
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    bareplane.io/cluster: lab
+    bareplane.io/component: postgres
+  name: bareplane-postgres-backup
+  namespace: data-postgres
+spec:
+  configuration:
+    data:
+      compression: gzip
+      jobs: 2
+    destinationPath: s3://bareplane-ci/lab/
+    endpointCA:
+      key: ca.crt
+      name: postgres-backup-ca
+    endpointURL: https://192.0.2.1:9443
+    s3Credentials:
+      accessKeyId:
+        key: ACCESS_KEY_ID
+        name: postgres-backup-s3
+      secretAccessKey:
+        key: ACCESS_SECRET_KEY
+        name: postgres-backup-s3
+    wal:
+      compression: gzip
+      maxParallel: 2
+  retentionPolicy: 7d
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    bareplane.io/cluster: lab
+    bareplane.io/component: postgres
+  name: bareplane-postgres
+  namespace: data-postgres
+spec:
+  affinity:
+    tolerations:
+      - effect: NoSchedule
+        key: node-role.kubernetes.io/control-plane
+        operator: Exists
+  imageName: ghcr.io/cloudnative-pg/postgresql:18.7-minimal-trixie@sha256:549fb90bb0f5ec531b2e26fb3181f94f616e57d3e9661437522f0532860672c9
+  instances: 2
+  plugins:
+    - isWALArchiver: true
+      name: barman-cloud.cloudnative-pg.io
+      parameters:
+        barmanObjectName: bareplane-postgres-backup
+  primaryUpdateStrategy: unsupervised
+  resources:
+    limits:
+      memory: 1Gi
+    requests:
+      cpu: 100m
+      memory: 256Mi
+  storage:
+    size: 1Gi
+    storageClass: lab-dynamic-csi
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    bareplane.io/cluster: lab
+    bareplane.io/component: postgres
+  name: bareplane-postgres-daily
+  namespace: data-postgres
+spec:
+  backupOwnerReference: self
+  cluster:
+    name: bareplane-postgres
+  immediate: true
+  method: plugin
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+  schedule: 0 0 3 * * *
