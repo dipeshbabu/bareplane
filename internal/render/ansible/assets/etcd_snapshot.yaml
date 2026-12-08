@@ -1,0 +1,27 @@
+---
+- name: Verify existing Kubernetes ownership and health before an etcd snapshot
+  hosts: "control_plane[0]"
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - role: contract
+      tags: [always]
+    - role: join_primary
+    - role: join_topology
+    - role: health
+  tasks:
+    - name: Require explicit snapshot approval and a valid snapshot identifier
+      ansible.builtin.assert:
+        that:
+          - bareplane_etcd_snapshot_approved | default(false) | bool
+          - not ansible_check_mode
+          - bareplane_etcd_snapshot_id | default('') is match('^[0-9]{8}T[0-9]{6}Z-[a-f0-9]{8}$')
+        quiet: true
+        fail_msg: Use bareplane bootstrap etcd-snapshot with exact cluster approval.
+
+- name: Take, verify and fetch one etcd snapshot from the owned primary member
+  hosts: "control_plane[0]"
+  gather_facts: false
+  any_errors_fatal: true
+  roles:
+    - role: etcd_snapshot

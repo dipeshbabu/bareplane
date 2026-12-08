@@ -50,7 +50,8 @@ Refusals list every reason and exit non-zero.
 A supported plan orders the upstream kubeadm procedure for the observed
 nodes:
 
-1. Take and verify an etcd snapshot and confirm a maintenance window.
+1. Take and verify an etcd snapshot with
+   [`bootstrap etcd-snapshot`](etcd-backup.md) and confirm a maintenance window.
 2. Install the target controller kubectl and review Cilium/kube-vip
    compatibility.
 3. On the first control plane (sorted by name), run `kubeadm upgrade plan`

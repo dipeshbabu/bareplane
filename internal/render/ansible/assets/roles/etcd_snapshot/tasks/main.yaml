@@ -1,0 +1,142 @@
+---
+# The snapshot contains every Kubernetes Secret. It is written only to a
+# root-owned private work directory on the node and an owner-only project
+# directory on the controller, and the node copy is always removed.
+- name: Define private snapshot paths
+  ansible.builtin.set_fact:
+    bareplane_snapshot_work: /var/lib/bareplane/etcd-snapshot
+    bareplane_snapshot_destination: "{{ inventory_dir }}/../state/bootstrap/etcd-snapshots/{{ bareplane_etcd_snapshot_id }}"
+
+- name: Read the kubeadm-owned etcd static pod manifest
+  ansible.builtin.slurp:
+    src: /etc/kubernetes/manifests/etcd.yaml
+  register: bareplane_etcd_manifest
+
+- name: List the images pinned for the configured Kubernetes version
+  ansible.builtin.command:
+    argv: [kubeadm, config, images, list, --kubernetes-version, "v{{ bareplane_kubernetes_version }}"]
+  changed_when: false
+  check_mode: false
+  register: bareplane_kubeadm_images
+
+- name: Select the running etcd image only if it is the pinned kubeadm image
+  ansible.builtin.set_fact:
+    bareplane_etcd_image: "{{ ((bareplane_etcd_manifest.content | b64decode | from_yaml).spec.containers | selectattr('name', 'equalto', 'etcd') | map(attribute='image') | list) | first | default('') }}"
+
+- name: Refuse an unpinned or replaced etcd image
+  ansible.builtin.assert:
+    that:
+      - bareplane_etcd_image in bareplane_kubeadm_images.stdout_lines
+      - bareplane_etcd_image is match('^registry\.k8s\.io/etcd:')
+    quiet: true
+    fail_msg: The running etcd static pod does not use the pinned kubeadm etcd image.
+
+- name: Take and verify the snapshot
+  block:
+    - name: Remove an interrupted earlier work directory
+      ansible.builtin.command:
+        argv: [sh, -c, 'if mountpoint -q "$1/image"; then ctr -n k8s.io images unmount --rm "$1/image"; fi; rm -rf -- "$1"', sh, "{{ bareplane_snapshot_work }}"]
+      changed_when: false
+
+    - name: Create the private node work directory
+      ansible.builtin.file:
+        path: "{{ item }}"
+        state: directory
+        owner: root
+        group: root
+        mode: "0700"
+      loop:
+        - "{{ bareplane_snapshot_work }}"
+        - "{{ bareplane_snapshot_work }}/image"
+
+    - name: Mount the pinned etcd image read-only for its etcdctl and etcdutl
+      ansible.builtin.command:
+        argv: [ctr, -n, k8s.io, images, mount, "{{ bareplane_etcd_image }}", "{{ bareplane_snapshot_work }}/image"]
+      changed_when: false
+
+    - name: Save a snapshot from the local etcd member
+      ansible.builtin.command:
+        argv:
+          - "{{ bareplane_snapshot_work }}/image/usr/local/bin/etcdctl"
+          - --endpoints=https://127.0.0.1:2379
+          - --cacert=/etc/kubernetes/pki/etcd/ca.crt
+          - --cert=/etc/kubernetes/pki/etcd/healthcheck-client.crt
+          - --key=/etc/kubernetes/pki/etcd/healthcheck-client.key
+          - --command-timeout=120s
+          - snapshot
+          - save
+          - "{{ bareplane_snapshot_work }}/snapshot.db"
+      environment:
+        ETCDCTL_API: "3"
+      changed_when: true
+
+    - name: Read the snapshot integrity status
+      ansible.builtin.command:
+        argv: ["{{ bareplane_snapshot_work }}/image/usr/local/bin/etcdutl", snapshot, status, "{{ bareplane_snapshot_work }}/snapshot.db", --write-out=json]
+      changed_when: false
+      register: bareplane_snapshot_status
+
+    - name: Prove the snapshot restores into a new single-member data directory
+      ansible.builtin.command:
+        argv:
+          - "{{ bareplane_snapshot_work }}/image/usr/local/bin/etcdutl"
+          - snapshot
+          - restore
+          - "{{ bareplane_snapshot_work }}/snapshot.db"
+          - --name=bareplane-restore-check
+          - --initial-cluster=bareplane-restore-check=http://127.0.0.1:1
+          - --initial-advertise-peer-urls=http://127.0.0.1:1
+          - "--data-dir={{ bareplane_snapshot_work }}/restore-check"
+      changed_when: false
+
+    - name: Read the snapshot digest
+      ansible.builtin.stat:
+        path: "{{ bareplane_snapshot_work }}/snapshot.db"
+        checksum_algorithm: sha256
+        get_checksum: true
+      register: bareplane_snapshot_file
+
+    - name: Refuse an empty or inconsistent snapshot
+      ansible.builtin.assert:
+        that:
+          - bareplane_snapshot_file.stat.isreg
+          - bareplane_snapshot_file.stat.size > 0
+          - (bareplane_snapshot_status.stdout | from_json).revision | int > 0
+          - (bareplane_snapshot_status.stdout | from_json).totalKey | int > 0
+        quiet: true
+        fail_msg: The etcd snapshot is empty or failed its integrity status check.
+
+    - name: Fetch the verified snapshot to the private controller state
+      ansible.builtin.fetch:
+        src: "{{ bareplane_snapshot_work }}/snapshot.db"
+        dest: "{{ bareplane_snapshot_destination }}/snapshot.db"
+        flat: true
+        validate_checksum: true
+
+    - name: Record non-secret snapshot metadata on the controller
+      ansible.builtin.copy:
+        dest: "{{ bareplane_snapshot_destination }}/snapshot.json"
+        mode: "0600"
+        content: "{{ bareplane_snapshot_record | to_nice_json(sort_keys=true) }}\n"
+      vars:
+        bareplane_snapshot_record:
+          version: 1
+          id: "{{ bareplane_etcd_snapshot_id }}"
+          cluster: "{{ bareplane_cluster }}"
+          member: "{{ inventory_hostname }}"
+          kubernetes: "{{ bareplane_kubernetes_version }}"
+          etcd_image: "{{ bareplane_etcd_image }}"
+          ca_sha256: "{{ bareplane_join_primary.ca_sha256 }}"
+          sha256: "{{ bareplane_snapshot_file.stat.checksum }}"
+          size: "{{ bareplane_snapshot_file.stat.size | int }}"
+          revision: "{{ (bareplane_snapshot_status.stdout | from_json).revision | int }}"
+          total_keys: "{{ (bareplane_snapshot_status.stdout | from_json).totalKey | int }}"
+          hash: "{{ (bareplane_snapshot_status.stdout | from_json).hash | int }}"
+          restore_verified: true
+      delegate_to: localhost
+      become: false
+  always:
+    - name: Unmount the etcd image and remove every node copy of the snapshot
+      ansible.builtin.command:
+        argv: [sh, -c, 'if mountpoint -q "$1/image"; then ctr -n k8s.io images unmount --rm "$1/image"; fi; rm -rf -- "$1"', sh, "{{ bareplane_snapshot_work }}"]
+      changed_when: false

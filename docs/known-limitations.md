@@ -9,4 +9,4 @@
 - The minimal Argo installation is non-HA with an ephemeral Redis cache. It does not install public ingress, SSO, optional controllers, or persistent storage.
 - Initial handoff disables cascading prune/self-heal and verifies one snapshot before following configured Git. After transfer, user Git changes are authoritative; Bareplane does not compete with that reconciliation.
 - `status` reports applicable local records, not a live cluster audit. Missing/changed ownership state requires inspection and explicit recovery.
-- Bootstrap reset is limited to an owned bootstrap-only cluster and refuses application/storage-bearing state. Full lifecycle upgrades, application-aware recovery, backup/restore, and distribution remain separate milestones.
+- Bootstrap reset is limited to an owned bootstrap-only cluster and refuses application/storage-bearing state. [Verified etcd snapshots](etcd-backup.md) are available; in-place etcd restore, full lifecycle upgrades, application-aware recovery and distribution remain separate milestones.

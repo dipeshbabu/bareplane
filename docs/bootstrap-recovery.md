@@ -20,7 +20,7 @@ bareplane bootstrap reset \
   bareplane.yaml
 ```
 
-Both the exact cluster-name approval and destructive confirmation are required. This removes the owned Kubernetes control-plane/etcd/CNI state, withdraws the matching project-local admin credential, and reboots the configured machines. Kubernetes/etcd data is not recoverable without backups. This is not an etcd backup, production drain, upgrade, or application recovery command.
+Both the exact cluster-name approval and destructive confirmation are required. This removes the owned Kubernetes control-plane/etcd/CNI state, withdraws the matching project-local admin credential, and reboots the configured machines. Kubernetes/etcd data is not recoverable without backups; take a [verified etcd snapshot](etcd-backup.md) first. This is not an etcd backup, production drain, upgrade, or application recovery command.
 
 Reset refuses untracked clusters, configuration/trust drift, foreign CA or kubeadm intent, symlinked/special state, dedicated/nested Kubernetes data mounts, unrecognized runtime namespaces/images, active kubeadm processes, unmanaged static pods/CNI, application workloads, non-bootstrap namespaces/extensions, and persistent volumes/claims/storage classes. Every desired host passes ownership inspection before any node is reset. API access is required to exclude application/storage state after cluster formation; a recorded early bootstrap failure may use restricted local ownership/runtime evidence when the API never became available.
 

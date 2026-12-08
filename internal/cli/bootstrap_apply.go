@@ -22,7 +22,9 @@ func runBootstrapApply(args []string, stdout, stderr io.Writer, dependencies ...
 		options = dependencies[0]
 	}
 	command := "apply"
-	if options.KubeletServingTLS {
+	if options.EtcdSnapshotID != "" {
+		command = "etcd-snapshot"
+	} else if options.KubeletServingTLS {
 		command = "kubelet-tls"
 	} else if options.RecoverCredentials {
 		command = "recover-kubeconfig"
@@ -59,7 +61,18 @@ func runBootstrapApply(args []string, stdout, stderr io.Writer, dependencies ...
 		}
 		return 1
 	}
-	if options.KubeletServingTLS {
+	if options.EtcdSnapshotID != "" {
+		record, err := bootstrapapply.VerifySnapshot(options.ConfigPath, *approval, options.EtcdSnapshotID)
+		if err != nil {
+			fmt.Fprintf(stderr, "bootstrap etcd-snapshot: %v\n", err)
+			return 1
+		}
+		fmt.Fprintf(stdout, "snapshot: %s\n", record.Path)
+		fmt.Fprintf(stdout, "sha256: %s\n", record.SHA256)
+		fmt.Fprintf(stdout, "revision: %s\n", record.Revision)
+		fmt.Fprintf(stdout, "keys: %s\n", record.TotalKeys)
+		fmt.Fprintln(stdout, "etcd snapshot verified, restore-checked and stored owner-only; it contains every Kubernetes Secret, so copy it off-host only to encrypted, access-controlled storage")
+	} else if options.KubeletServingTLS {
 		fmt.Fprintln(stdout, "inventory-bound kubelet serving TLS and cluster health verified; private keys remain on their owners")
 	} else if options.RecoverCredentials {
 		fmt.Fprintln(stdout, "private project kubeconfig recovered and cluster health verified")
