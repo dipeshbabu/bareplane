@@ -33,6 +33,7 @@ Commands:
   bootstrap  Render or run guarded machine bootstrap workflows
   gitops     Render user-owned declarative GitOps state
   upgrade    Plan Kubernetes upgrades read-only against the live cluster
+  backup     Archive, verify or restore private local project state
   version    Print build version information
   help       Show this help text
 `
@@ -80,6 +81,8 @@ func Run(args []string, stdout, stderr io.Writer) int {
 		return runGitOps(args[1:], stdout, stderr)
 	case "upgrade":
 		return runUpgrade(args[1:], stdout, stderr)
+	case "backup":
+		return runBackup(args[1:], stdout, stderr)
 	default:
 		fmt.Fprintf(stderr, "unknown command %q\n\n%s", args[0], usage)
 		return 2

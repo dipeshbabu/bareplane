@@ -28,7 +28,7 @@ func TestRunCommandHelpHasNoSideEffects(t *testing.T) {
 		"bootstrap preflight", "bootstrap apply", "bootstrap diagnose", "bootstrap reset",
 		"bootstrap recover-kubeconfig", "bootstrap kubelet-tls", "bootstrap etcd-snapshot", "bootstrap cilium-upgrade",
 		"gitops render", "gitops install", "gitops handoff",
-		"upgrade plan",
+		"upgrade plan", "backup create", "backup verify", "backup restore",
 	}
 	for _, command := range commands {
 		for _, flag := range []string{"--help", "-h"} {
