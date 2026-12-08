@@ -29,22 +29,23 @@ var (
 func Phases() []string { return append([]string(nil), phases[:]...) }
 
 type Request struct {
-	Phase               string
-	BundleDir           string
-	StateDir            string
-	PrivateKeyFile      string
-	KnownHostsFile      string
-	Log                 io.Writer
-	RecoveryID          string
-	AllowUnavailableAPI bool
-	Argo                *ArgoRequest
-	KubeletServingTLS   bool
-	EtcdSnapshotID      string
-	CiliumUpgradeFrom   string
-	ReplaceWorker       string
-	ReplaceStage        string
-	ReplaceControlPlane bool
-	Limit               string
+	Phase                 string
+	BundleDir             string
+	StateDir              string
+	PrivateKeyFile        string
+	KnownHostsFile        string
+	Log                   io.Writer
+	RecoveryID            string
+	AllowUnavailableAPI   bool
+	Argo                  *ArgoRequest
+	KubeletServingTLS     bool
+	EtcdSnapshotID        string
+	CiliumUpgradeFrom     string
+	ReplaceWorker         string
+	ReplaceStage          string
+	ReplaceControlPlane   bool
+	KubernetesUpgradeFrom string
+	Limit                 string
 }
 
 type Runner func(context.Context, Request) error
@@ -62,13 +63,15 @@ type Options struct {
 	ReplaceWorker      string
 	// ReplaceControlPlane selects the control-plane workflow for ReplaceWorker.
 	ReplaceControlPlane bool
-	Runner              Runner
-	Doctor              func(bootstrapdoctor.Options) doctor.Report
-	Preflight           Preflight
-	ResolveTrust        func(string) (string, error)
-	LookPath            bootstrapdoctor.LookPathFunc
-	HomeDir             bootstrappreflight.UserHomeDirFunc
-	Event               func(Event)
+	// KubernetesUpgradeFrom is the observed running version for a rolling upgrade.
+	KubernetesUpgradeFrom string
+	Runner                Runner
+	Doctor                func(bootstrapdoctor.Options) doctor.Report
+	Preflight             Preflight
+	ResolveTrust          func(string) (string, error)
+	LookPath              bootstrapdoctor.LookPathFunc
+	HomeDir               bootstrappreflight.UserHomeDirFunc
+	Event                 func(Event)
 }
 
 type PhaseError struct{ Phase, LogPath, Reason string }
@@ -90,6 +93,9 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 	}
 	if options.KubeletServingTLS && options.RecoverCredentials {
 		return errors.New("serving TLS transition cannot be combined with credential recovery")
+	}
+	if options.KubernetesUpgradeFrom != "" && (options.KubeletServingTLS || options.RecoverCredentials || options.EtcdSnapshotID != "" || options.CiliumUpgrade || options.ReplaceWorker != "") {
+		return errors.New("a Kubernetes upgrade cannot be combined with other maintenance")
 	}
 	if options.ReplaceWorker != "" && (options.KubeletServingTLS || options.RecoverCredentials || options.EtcdSnapshotID != "" || options.CiliumUpgrade) {
 		return errors.New("a worker replacement cannot be combined with other maintenance")
@@ -217,6 +223,37 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 			replaceStage = "join"
 		}
 	}
+	if pendingUpgrade, upgrading, err := ReadKubernetesUpgrade(path); err != nil {
+		return err
+	} else if upgrading && options.KubernetesUpgradeFrom != pendingUpgrade.From {
+		return fmt.Errorf("a Kubernetes upgrade from %s is in progress; finish it with bareplane bootstrap kubernetes-upgrade", pendingUpgrade.From)
+	}
+	upgradeFrom := ""
+	if options.KubernetesUpgradeFrom != "" {
+		if !exists || state.Completed != len(phases) || (state.Active != "" && state.Active != "health") {
+			return errors.New("a Kubernetes upgrade requires an already completed matching bootstrap")
+		}
+		if state.Contract == contract {
+			options.Event(Event{"kubernetes_upgrade", "SKIP", "bootstrap is already bound to the configured Kubernetes version"})
+			return nil
+		}
+		if err := proveKubernetesUpgrade(cfg, options.KubernetesUpgradeFrom, state.Contract); err != nil {
+			return err
+		}
+		stateDir, err := project.InspectBootstrapState(path)
+		if err != nil {
+			return err
+		}
+		if err := refuseServingTLSReceipts(stateDir); err != nil {
+			return err
+		}
+		if _, upgrading, _ := ReadKubernetesUpgrade(path); !upgrading {
+			if err := requireRecentSnapshot(path, cfg.Metadata.Name, time.Now()); err != nil {
+				return err
+			}
+		}
+		upgradeFrom = options.KubernetesUpgradeFrom
+	}
 	previousCilium := ""
 	if options.CiliumUpgrade {
 		if !exists || state.Completed != len(phases) || (state.Active != "" && state.Active != "health") {
@@ -231,7 +268,7 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 			return err
 		}
 	}
-	if exists && (state.Cluster != cfg.Metadata.Name || (state.Contract != contract && previousCilium == "") || (state.Trust != trust && replaceStage != "join")) {
+	if exists && (state.Cluster != cfg.Metadata.Name || (state.Contract != contract && previousCilium == "" && upgradeFrom == "") || (state.Trust != trust && replaceStage != "join")) {
 		return errors.New("bootstrap progress belongs to different configuration or SSH identities; use explicit recovery, not implicit adoption")
 	}
 	if !exists {
@@ -277,6 +314,12 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 		sequence = append(sequence, index)
 	}
 	var retiredKnownHosts []byte
+	if upgradeFrom != "" {
+		record := KubernetesUpgrade{Version: 1, Cluster: cfg.Metadata.Name, From: upgradeFrom, To: cfg.Spec.Kubernetes.Version, Contract: state.Contract}
+		if err := writeKubernetesUpgrade(stateDir, record); err != nil {
+			return err
+		}
+	}
 	switch replaceStage {
 	case "retire":
 		if retiredKnownHosts, err = readBoundedFile(knownHosts, sshtrust.MaximumKnownHostsSize); err != nil {
@@ -332,7 +375,8 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 		}
 		request := Request{Phase: phase, BundleDir: bundle, StateDir: stateDir, PrivateKeyFile: key, KnownHostsFile: knownHosts,
 			KubeletServingTLS: options.KubeletServingTLS, EtcdSnapshotID: options.EtcdSnapshotID, CiliumUpgradeFrom: previousCilium,
-			ReplaceWorker: options.ReplaceWorker, ReplaceStage: replaceStage, ReplaceControlPlane: options.ReplaceControlPlane}
+			ReplaceWorker: options.ReplaceWorker, ReplaceStage: replaceStage, ReplaceControlPlane: options.ReplaceControlPlane,
+			KubernetesUpgradeFrom: upgradeFrom}
 		if replaceStage == "join" && phase != "health" && phase != "api_vip" {
 			request.Limit = options.ReplaceWorker
 			if phase == "join" {
@@ -444,6 +488,16 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 			return err
 		}
 		options.Event(Event{"replace_worker", "PASS", options.ReplaceWorker + " rejoined; progress rebound to the rotated SSH trust"})
+	}
+	if upgradeFrom != "" {
+		state.Contract = contract
+		if err := saveProgress(path, state); err != nil {
+			return fmt.Errorf("Kubernetes upgrade finished but its progress could not be rebound: %w", err)
+		}
+		if err := os.Remove(filepath.Join(stateDir, KubernetesUpgradeFilename)); err != nil && !errors.Is(err, os.ErrNotExist) {
+			return err
+		}
+		options.Event(Event{"kubernetes_upgrade", "PASS", "bootstrap progress rebound from Kubernetes " + upgradeFrom + " to " + cfg.Spec.Kubernetes.Version})
 	}
 	if previousCilium != "" {
 		// Only a verified upgrade and health gate rebind progress to the new

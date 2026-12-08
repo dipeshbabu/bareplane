@@ -22,7 +22,9 @@ func runBootstrapApply(args []string, stdout, stderr io.Writer, dependencies ...
 		options = dependencies[0]
 	}
 	command := "apply"
-	if options.ReplaceWorker != "" && options.ReplaceControlPlane {
+	if options.KubernetesUpgradeFrom != "" {
+		command = "kubernetes-upgrade"
+	} else if options.ReplaceWorker != "" && options.ReplaceControlPlane {
 		command = "replace-control-plane"
 	} else if options.ReplaceWorker != "" {
 		command = "replace-worker"
@@ -67,7 +69,9 @@ func runBootstrapApply(args []string, stdout, stderr io.Writer, dependencies ...
 		}
 		return 1
 	}
-	if options.ReplaceWorker != "" {
+	if options.KubernetesUpgradeFrom != "" {
+		fmt.Fprintln(stdout, "every node runs the configured Kubernetes version and cluster health is verified")
+	} else if options.ReplaceWorker != "" {
 		if _, pending, err := bootstrapapply.ReadWorkerReplacement(options.ConfigPath); err == nil && pending {
 			fmt.Fprintf(stdout, "%s retired. Reprovision the machine with the same name and address, run 'bareplane bootstrap trust --rotate', then rerun this command to rejoin it.\n", options.ReplaceWorker)
 		} else {

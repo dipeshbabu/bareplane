@@ -31,6 +31,7 @@ from etcd_snapshot_acceptance import run_etcd_snapshot_acceptance
 from cilium_upgrade_acceptance import run_cilium_upgrade_acceptance
 from worker_replacement_acceptance import rebuild_guest, run_worker_replacement_acceptance
 from control_plane_replacement_acceptance import run_control_plane_replacement_acceptance
+from kubernetes_upgrade_acceptance import install_previous_kubectl, run_kubernetes_upgrade_acceptance, PREVIOUS as KUBERNETES_PREVIOUS
 
 
 IMAGE_URL = 'https://cloud-images.ubuntu.com/noble/20260826/noble-server-cloudimg-amd64.img'
@@ -85,6 +86,8 @@ def main():
     cilium_upgrade_mode = os.environ.get('BAREPLANE_TEST_CILIUM_UPGRADE') == '1'
     worker_replacement_mode = os.environ.get('BAREPLANE_TEST_WORKER_REPLACEMENT') == '1'
     control_plane_replacement_mode = os.environ.get('BAREPLANE_TEST_CONTROL_PLANE_REPLACEMENT') == '1'
+    kubernetes_upgrade_mode = os.environ.get('BAREPLANE_TEST_KUBERNETES_UPGRADE') == '1'
+    previous_kubectl = None
     metrics_mode = os.environ.get('BAREPLANE_TEST_METRICS_SERVER') == '1'
     dns_mode = os.environ.get('BAREPLANE_TEST_EXTERNAL_DNS') == '1'
     sops_mode = os.environ.get('BAREPLANE_TEST_SOPS_DELIVERY') == '1'
@@ -224,6 +227,9 @@ def main():
         spec['kubernetes']['apiVIP'] = '192.0.2.100'
         if cilium_upgrade_mode:
             spec['kubernetes']['ciliumVersion'] = '1.20.0'
+        if kubernetes_upgrade_mode:
+            spec['kubernetes']['version'] = KUBERNETES_PREVIOUS
+            previous_kubectl = install_previous_kubectl(run, work)
         project = work / ("project 'quoted' \"double\" %h" if apply_mode else 'project')
         project.mkdir()
         if apply_mode:
@@ -302,6 +308,8 @@ def main():
                     run_worker_replacement_acceptance(run, REPO, config_path, trust, names, hosts, command, rebuild)
                 if control_plane_replacement_mode:
                     run_control_plane_replacement_acceptance(run, REPO, config_path, trust, names, command, rebuild)
+                if kubernetes_upgrade_mode:
+                    run_kubernetes_upgrade_acceptance(run, REPO, config_path, trust, names, command, write_yaml, previous_kubectl)
                 if argocd_mode:
                     kubectl = ['kubectl', '--kubeconfig', str(trust / 'admin.conf'), '--request-timeout=10s']
 

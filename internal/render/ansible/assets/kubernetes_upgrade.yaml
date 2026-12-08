@@ -1,0 +1,55 @@
+---
+# Rolling kubeadm upgrade from a previous version the controller proved from
+# recorded progress. Pre-checks run against the previous version; the final
+# plays require every node at the configured target version.
+- name: Verify ownership, topology and health at the previous version
+  hosts: "control_plane[0]"
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  vars:
+    bareplane_kubernetes_version: "{{ bareplane_kubernetes_previous_version }}"
+  roles:
+    - role: contract
+      tags: [always]
+    - role: join_primary
+    - role: join_topology
+  tasks:
+    - name: Require explicit approval and a supported version step
+      ansible.builtin.assert:
+        that:
+          - bareplane_kubernetes_upgrade_approved | default(false) | bool
+          - not ansible_check_mode
+          - bareplane_kubernetes_previous_version is match('^1\.(35|36)\.(0|[1-9][0-9]*)$')
+        quiet: true
+        fail_msg: Use bareplane bootstrap kubernetes-upgrade with exact cluster approval.
+
+- name: Upgrade control planes one at a time, primary first
+  hosts: control_plane
+  order: inventory
+  serial: 1
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  roles:
+    - role: kubernetes_upgrade
+
+- name: Upgrade workers one at a time
+  hosts: workers
+  order: sorted
+  serial: 1
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  roles:
+    - role: kubernetes_upgrade
+
+- name: Verify the complete topology and health at the target version
+  hosts: "control_plane[0]"
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  roles:
+    - role: join_primary
+    - role: join_topology
+    - role: health

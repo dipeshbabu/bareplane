@@ -18,6 +18,7 @@ import (
 	"github.com/dipeshbabu/bareplane/internal/config"
 	"github.com/dipeshbabu/bareplane/internal/project"
 	ansiblerender "github.com/dipeshbabu/bareplane/internal/render/ansible"
+	"github.com/dipeshbabu/bareplane/internal/upgradeplan"
 )
 
 const bootstrapUsage = `Usage:
@@ -35,6 +36,7 @@ const bootstrapUsage = `Usage:
   bareplane bootstrap cilium-upgrade --approve <cluster-name> [path]
   bareplane bootstrap replace-worker --approve <cluster-name> --node <worker> [path]
   bareplane bootstrap replace-control-plane --approve <cluster-name> --node <control-plane> [path]
+  bareplane bootstrap kubernetes-upgrade --approve <cluster-name> [path]
 
 Commands:
   render     Render the deterministic Ansible bootstrap bundle offline
@@ -51,6 +53,7 @@ Commands:
   cilium-upgrade  Upgrade bootstrap-owned Cilium to the configured reviewed version
   replace-worker  Retire a worker, then rejoin its reprovisioned machine
   replace-control-plane  Remove one etcd member and control plane, then rejoin it
+  kubernetes-upgrade  Roll the cluster to the configured Kubernetes patch or next minor
 `
 
 func runBootstrap(args []string, stdout, stderr io.Writer) int {
@@ -82,6 +85,8 @@ func runBootstrap(args []string, stdout, stderr io.Writer) int {
 		return runBootstrapApply(args[1:], stdout, stderr, bootstrapapply.Options{RecoverCredentials: true})
 	case "kubelet-tls":
 		return runBootstrapApply(args[1:], stdout, stderr, bootstrapapply.Options{KubeletServingTLS: true})
+	case "kubernetes-upgrade":
+		return runBootstrapKubernetesUpgrade(args[1:], stdout, stderr, upgradeplan.Reader{})
 	case "replace-control-plane":
 		return runBootstrapReplaceControlPlane(args[1:], stdout, stderr)
 	case "replace-worker":

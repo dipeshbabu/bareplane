@@ -1,0 +1,226 @@
+---
+# Upgrade one owned node from bareplane_kubernetes_previous_version to the
+# configured bareplane_kubernetes_version. Every step is resumable: a node
+# already at the target only has its ownership markers verified and rebound.
+- name: Load the Kubernetes toolchain pins
+  ansible.builtin.include_vars:
+    file: "{{ role_path }}/../kubernetes_install/vars/main.yaml"
+
+- name: Name the previous and target package versions
+  ansible.builtin.set_fact:
+    bareplane_upgrade_primary: "{{ inventory_hostname == bareplane_primary_control_plane }}"
+    bareplane_upgrade_control: "{{ inventory_hostname in bareplane_control_planes }}"
+    bareplane_upgrade_previous_package: "{{ bareplane_kubernetes_previous_version }}-1.1"
+    bareplane_upgrade_kubeconfig: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, --request-timeout=20s]
+
+- name: Discover the authenticated machine address
+  bareplane_vip_probe:
+    vip: "{{ bareplane_api_vip }}"
+    check_conflicts: false
+  register: bareplane_vip_facts
+
+- name: Read the node from the primary
+  ansible.builtin.command:
+    argv: "{{ bareplane_upgrade_kubeconfig + ['get', 'node', inventory_hostname, '-o', 'json'] }}"
+  delegate_to: "{{ bareplane_primary_control_plane }}"
+  changed_when: false
+  register: bareplane_upgrade_node_before
+
+- name: Compute the identity digests bound into the node's join markers
+  ansible.builtin.set_fact:
+    bareplane_upgrade_previous_digest: "{{ bareplane_upgrade_identity | combine({'version': bareplane_kubernetes_previous_version}) | to_json(sort_keys=True, separators=(',', ':')) | hash('sha256') }}"
+    bareplane_upgrade_target_digest: "{{ bareplane_upgrade_identity | combine({'version': bareplane_kubernetes_version}) | to_json(sort_keys=True, separators=(',', ':')) | hash('sha256') }}"
+    bareplane_upgrade_uid: "{{ (bareplane_upgrade_node_before.stdout | from_json).metadata.uid }}"
+    bareplane_upgrade_at_target: "{{ (bareplane_upgrade_node_before.stdout | from_json).status.nodeInfo.kubeletVersion == 'v' ~ bareplane_kubernetes_version }}"
+  vars:
+    bareplane_upgrade_identity:
+      cluster: "{{ bareplane_cluster }}"
+      ca_sha256: "{{ hostvars[bareplane_primary_control_plane].bareplane_join_primary.ca_sha256 }}"
+      name: "{{ inventory_hostname }}"
+      control_plane: "{{ inventory_hostname in groups['control_plane'] }}"
+      endpoint: "{{ bareplane_api_vip }}:{{ bareplane_api_port }}"
+      address: "{{ bareplane_vip_facts.node_address }}"
+
+- name: Compute the primary's previous and target kubeadm configuration digests
+  ansible.builtin.set_fact:
+    bareplane_upgrade_previous_init: "{{ lookup('ansible.builtin.template', role_path ~ '/../control_plane_init/templates/kubeadm.yaml.j2', template_vars={'bareplane_kubernetes_version': bareplane_kubernetes_previous_version}) | hash('sha256') }}"
+    bareplane_upgrade_target_init: "{{ lookup('ansible.builtin.template', role_path ~ '/../control_plane_init/templates/kubeadm.yaml.j2') | hash('sha256') }}"
+  when: bareplane_upgrade_primary
+
+- name: Inspect the node's ownership markers
+  ansible.builtin.stat:
+    path: "/var/lib/bareplane/bootstrap/{{ item }}"
+    follow: false
+    checksum_algorithm: sha256
+  loop: "{{ ['init-intent', 'kubeadm.yaml'] if bareplane_upgrade_primary else ['join-intent', 'join-complete'] }}"
+  register: bareplane_upgrade_markers
+
+- name: Require markers bound to this node at the previous or target version
+  ansible.builtin.assert:
+    that: >-
+      (bareplane_upgrade_primary and
+       bareplane_upgrade_markers.results[1].stat.checksum | default('') in [bareplane_upgrade_previous_init, bareplane_upgrade_target_init] and
+       bareplane_upgrade_markers.results[0].stat.checksum | default('') == ((bareplane_upgrade_markers.results[1].stat.checksum | default('')) ~ '\n') | hash('sha256'))
+      or
+      (not bareplane_upgrade_primary and
+       bareplane_upgrade_markers.results[0].stat.checksum | default('') in [((bareplane_upgrade_previous_digest ~ '\n') | hash('sha256')), ((bareplane_upgrade_target_digest ~ '\n') | hash('sha256'))] and
+       bareplane_upgrade_markers.results[1].stat.checksum | default('') in [((bareplane_upgrade_previous_digest ~ '\n' ~ bareplane_upgrade_uid ~ '\n') | hash('sha256')), ((bareplane_upgrade_target_digest ~ '\n' ~ bareplane_upgrade_uid ~ '\n') | hash('sha256'))])
+    quiet: true
+    fail_msg: This node's ownership markers do not match the recorded cluster at the previous or target version; use explicit recovery.
+
+- name: Read installed Kubernetes packages
+  ansible.builtin.package_facts:
+    manager: apt
+
+- name: Refuse packages that are neither the previous nor the target pin
+  ansible.builtin.assert:
+    that: ansible_facts.packages[item][0].version in [bareplane_upgrade_previous_package, bareplane_kubernetes_package_version]
+    quiet: true
+    fail_msg: "Installed {{ item }} is not the previous or target pinned version."
+  loop: "{{ bareplane_kubernetes_packages }}"
+
+- name: Upgrade this node
+  when: not bareplane_upgrade_at_target or ansible_facts.packages['kubelet'][0].version != bareplane_kubernetes_package_version
+  block:
+    - name: Point the managed repository and pins at the target version
+      ansible.builtin.template:
+        src: "{{ role_path }}/../kubernetes_install/templates/{{ item.template }}"
+        dest: "{{ item.path }}"
+        mode: '0644'
+        owner: root
+        group: root
+      loop: "{{ bareplane_kubernetes_files | selectattr('path', 'in', ['/etc/apt/sources.list.d/bareplane-kubernetes.sources', '/etc/apt/preferences.d/bareplane-kubernetes']) | list }}"
+
+    - name: Upgrade kubeadm and cri-tools to the target pins
+      ansible.builtin.apt:
+        name: ["kubeadm={{ bareplane_kubernetes_package_version }}", "cri-tools={{ bareplane_cri_tools_package_version }}"]
+        state: present
+        update_cache: true
+        allow_change_held_packages: true
+        allow_downgrade: false
+        policy_rc_d: 101
+        dpkg_options: force-confdef,force-confold
+
+    - name: Verify the upgraded kubeadm
+      ansible.builtin.command: kubeadm version -o short
+      changed_when: false
+      register: bareplane_upgrade_kubeadm
+      failed_when: bareplane_upgrade_kubeadm.stdout != 'v' ~ bareplane_kubernetes_version
+
+    - name: Check the control-plane upgrade on the primary
+      ansible.builtin.command:
+        argv: [timeout, 300s, kubeadm, upgrade, plan, "v{{ bareplane_kubernetes_version }}", --allow-experimental-upgrades=false]
+      changed_when: false
+      when: bareplane_upgrade_primary
+
+    - name: Upgrade the primary control plane
+      ansible.builtin.command:
+        argv: [timeout, --kill-after=10s, 1200s, kubeadm, upgrade, apply, "v{{ bareplane_kubernetes_version }}", --yes]
+      changed_when: true
+      when: bareplane_upgrade_primary
+
+    - name: Upgrade this node's kubeadm-managed configuration
+      ansible.builtin.command:
+        argv: [timeout, --kill-after=10s, 900s, kubeadm, upgrade, node]
+      changed_when: true
+      when: not bareplane_upgrade_primary
+
+    - name: Drain the node while honoring PodDisruptionBudgets
+      ansible.builtin.command:
+        argv: "{{ bareplane_upgrade_kubeconfig + ['drain', inventory_hostname, '--ignore-daemonsets', '--delete-emptydir-data', '--timeout=600s'] }}"
+      delegate_to: "{{ bareplane_primary_control_plane }}"
+      changed_when: true
+
+    - name: Upgrade kubelet and kubectl to the target pins
+      ansible.builtin.apt:
+        name: ["kubelet={{ bareplane_kubernetes_package_version }}", "kubectl={{ bareplane_kubernetes_package_version }}"]
+        state: present
+        allow_change_held_packages: true
+        allow_downgrade: false
+        policy_rc_d: 101
+        dpkg_options: force-confdef,force-confold
+
+    - name: Restart kubelet on the upgraded binary
+      ansible.builtin.systemd_service:
+        name: kubelet
+        state: restarted
+        daemon_reload: true
+
+- name: Keep every Kubernetes package held at the target pin
+  ansible.builtin.dpkg_selections:
+    name: "{{ item }}"
+    selection: hold
+  loop: "{{ bareplane_kubernetes_packages + ['cri-tools'] }}"
+
+- name: Wait for the node to report Ready at the target version
+  ansible.builtin.command:
+    argv: "{{ bareplane_upgrade_kubeconfig + ['get', 'node', inventory_hostname, '-o', 'json'] }}"
+  delegate_to: "{{ bareplane_primary_control_plane }}"
+  changed_when: false
+  register: bareplane_upgrade_node_after
+  until: >-
+    (bareplane_upgrade_node_after.stdout | from_json).status.nodeInfo.kubeletVersion == 'v' ~ bareplane_kubernetes_version and
+    ((bareplane_upgrade_node_after.stdout | from_json).status.conditions | selectattr('type', 'equalto', 'Ready') | map(attribute='status') | list) == ['True']
+  retries: 60
+  delay: 5
+
+- name: Require the node object to be unchanged
+  ansible.builtin.assert:
+    that: (bareplane_upgrade_node_after.stdout | from_json).metadata.uid == bareplane_upgrade_uid
+    quiet: true
+    fail_msg: The node object changed identity during the upgrade.
+
+- name: Uncordon the upgraded node
+  ansible.builtin.command:
+    argv: "{{ bareplane_upgrade_kubeconfig + ['uncordon', inventory_hostname] }}"
+  delegate_to: "{{ bareplane_primary_control_plane }}"
+  changed_when: true
+
+- name: Wait for the API through the VIP after a control-plane upgrade
+  ansible.builtin.command:
+    argv: "{{ bareplane_upgrade_kubeconfig + ['get', '--raw=/readyz'] }}"
+  delegate_to: "{{ bareplane_primary_control_plane }}"
+  changed_when: false
+  register: bareplane_upgrade_ready
+  until: bareplane_upgrade_ready.rc == 0 and bareplane_upgrade_ready.stdout == 'ok'
+  retries: 30
+  delay: 5
+  when: bareplane_upgrade_control
+
+- name: Rebind the primary's initialization record to the target configuration
+  when: bareplane_upgrade_primary
+  block:
+    - name: Record the target kubeadm configuration
+      ansible.builtin.template:
+        src: "{{ role_path }}/../control_plane_init/templates/kubeadm.yaml.j2"
+        dest: /var/lib/bareplane/bootstrap/kubeadm.yaml
+        mode: '0600'
+        owner: root
+        group: root
+
+    - name: Record the target initialization intent
+      ansible.builtin.copy:
+        content: "{{ bareplane_upgrade_target_init }}\n"
+        dest: /var/lib/bareplane/bootstrap/init-intent
+        mode: '0600'
+        owner: root
+        group: root
+
+- name: Rebind this node's join records to the target version
+  when: not bareplane_upgrade_primary
+  block:
+    - name: Record the target join intent
+      ansible.builtin.copy:
+        content: "{{ bareplane_upgrade_target_digest }}\n"
+        dest: /var/lib/bareplane/bootstrap/join-intent
+        mode: '0600'
+        owner: root
+        group: root
+
+    - name: Record the target join completion for the same node object
+      ansible.builtin.copy:
+        content: "{{ bareplane_upgrade_target_digest }}\n{{ bareplane_upgrade_uid }}\n"
+        dest: /var/lib/bareplane/bootstrap/join-complete
+        mode: '0600'
+        owner: root
+        group: root
