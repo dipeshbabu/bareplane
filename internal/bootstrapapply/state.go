@@ -132,3 +132,9 @@ func saveProgress(configPath string, p Progress) error {
 	}
 	return nil
 }
+
+// Complete reports whether every bootstrap phase is recorded as successful
+// with no active or interrupted phase.
+func (p Progress) Complete() bool {
+	return p.validate() == nil && p.Completed == len(phases) && p.Active == ""
+}

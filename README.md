@@ -79,7 +79,7 @@ bareplane bootstrap preflight
 bareplane bootstrap apply --approve bareplane
 ```
 
-Review SSH fingerprints against the machine consoles before trusting them. Bootstrap manages host preparation, Kubernetes, kube-vip, Cilium, node joins, private kubeconfig, and health checks. See the [bootstrap guide](docs/bootstrap.md) and [recovery procedures](docs/bootstrap-recovery.md).
+Review SSH fingerprints against the machine consoles before trusting them. Bootstrap manages host preparation, Kubernetes, kube-vip, Cilium, node joins, private kubeconfig, and health checks. See the [bootstrap guide](docs/bootstrap.md) and [recovery procedures](docs/bootstrap-recovery.md). Before changing `spec.kubernetes.version`, run the read-only [`bareplane upgrade plan`](docs/upgrades.md); re-running bootstrap is not an upgrade.
 
 ## Hand Over To GitOps
 
