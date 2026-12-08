@@ -99,7 +99,7 @@ func TestPostgresPayloadIsPinnedAndReferencesOnlySecretNames(t *testing.T) {
 	for _, expected := range []string{
 		"destinationPath: s3://bareplane-ci/lab/", "endpointURL: https://192.0.2.1:9443", "storageClass: lab-dynamic-csi",
 		"name: postgres-backup-s3", "key: ACCESS_KEY_ID", "key: ACCESS_SECRET_KEY", "isWALArchiver: true", "retentionPolicy: 7d",
-		"immediate: true", "method: plugin", "imageName: " + PostgresImage, "instances: 2", "size: 1Gi",
+		"immediate: true", "method: plugin", "argocd.argoproj.io/compare-options: ServerSideDiff=true,IncludeMutationWebhook=true", "imageName: " + PostgresImage, "instances: 2", "size: 1Gi",
 	} {
 		if !strings.Contains(cluster, expected) {
 			t.Fatalf("postgres cluster payload lacks %q", expected)
