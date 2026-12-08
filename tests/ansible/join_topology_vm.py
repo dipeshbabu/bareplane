@@ -29,6 +29,7 @@ from vm_resources import failure_diagnostics, host_counters
 from core_acceptance import run_core_acceptance
 from etcd_snapshot_acceptance import run_etcd_snapshot_acceptance
 from cilium_upgrade_acceptance import run_cilium_upgrade_acceptance
+from worker_replacement_acceptance import rebuild_guest, run_worker_replacement_acceptance
 
 
 IMAGE_URL = 'https://cloud-images.ubuntu.com/noble/20260826/noble-server-cloudimg-amd64.img'
@@ -81,6 +82,7 @@ def main():
     kubelet_tls_mode = os.environ.get('BAREPLANE_TEST_KUBELET_TLS') == '1'
     etcd_snapshot_mode = os.environ.get('BAREPLANE_TEST_ETCD_SNAPSHOT') == '1'
     cilium_upgrade_mode = os.environ.get('BAREPLANE_TEST_CILIUM_UPGRADE') == '1'
+    worker_replacement_mode = os.environ.get('BAREPLANE_TEST_WORKER_REPLACEMENT') == '1'
     metrics_mode = os.environ.get('BAREPLANE_TEST_METRICS_SERVER') == '1'
     dns_mode = os.environ.get('BAREPLANE_TEST_EXTERNAL_DNS') == '1'
     sops_mode = os.environ.get('BAREPLANE_TEST_SOPS_DELIVERY') == '1'
@@ -290,6 +292,11 @@ def main():
                     run_etcd_snapshot_acceptance(run, REPO, config_path, trust, names, ssh, command)
                 if cilium_upgrade_mode:
                     run_cilium_upgrade_acceptance(run, REPO, config_path, trust, command, write_yaml)
+                if worker_replacement_mode:
+                    def rebuild(name):
+                        rebuild_guest(run, work, name, names.index(name), hosts[name], image, public_key,
+                                      known_hosts, guests, logs, ssh, write_yaml)
+                    run_worker_replacement_acceptance(run, REPO, config_path, trust, names, hosts, command, rebuild)
                 if argocd_mode:
                     kubectl = ['kubectl', '--kubeconfig', str(trust / 'admin.conf'), '--request-timeout=10s']
 

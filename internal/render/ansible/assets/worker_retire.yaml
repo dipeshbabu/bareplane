@@ -1,0 +1,95 @@
+---
+# Retire one configured worker before its machine is reprovisioned. The node
+# may already be unreachable, so only the primary and the remaining topology
+# are required to be healthy.
+- name: Retire one owned worker from the cluster
+  hosts: "control_plane[0]"
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  roles:
+    - role: contract
+      tags: [always]
+    - role: join_primary
+  tasks:
+    - name: Require explicit approval for exactly one configured worker
+      ansible.builtin.assert:
+        that:
+          - bareplane_worker_retire_approved | default(false) | bool
+          - not ansible_check_mode
+          - bareplane_worker_node | default('') in bareplane_workers
+          - bareplane_worker_node not in bareplane_control_planes
+        quiet: true
+        fail_msg: Use bareplane bootstrap replace-worker with exact cluster approval for a configured worker.
+
+    - name: Read persistent volumes
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, --request-timeout=10s, get, persistentvolumes, -o, json]
+      changed_when: false
+      register: bareplane_retire_volumes
+
+    - name: Refuse to retire a worker that holds node-pinned persistent volumes
+      ansible.builtin.assert:
+        that: >-
+          bareplane_worker_node not in (item.spec.nodeAffinity.required.nodeSelectorTerms | default([])
+          | map(attribute='matchExpressions') | flatten | selectattr('key', 'equalto', 'kubernetes.io/hostname')
+          | map(attribute='values') | flatten)
+        quiet: true
+        fail_msg: "Persistent volume {{ item.metadata.name }} is pinned to {{ bareplane_worker_node }}; migrate or back up its data first."
+      loop: "{{ (bareplane_retire_volumes.stdout | from_json)['items'] }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"
+
+    - name: Read the worker node
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, --request-timeout=10s, get, node, "{{ bareplane_worker_node }}", --ignore-not-found, -o, json]
+      changed_when: false
+      register: bareplane_retire_node
+
+    - name: Refuse a node object that is not this cluster's worker
+      ansible.builtin.assert:
+        that:
+          - "'node-role.kubernetes.io/control-plane' not in ((bareplane_retire_node.stdout | from_json).metadata.labels | default({}))"
+        quiet: true
+        fail_msg: The node to retire carries a control-plane role.
+      when: bareplane_retire_node.stdout | length > 0
+
+    - name: Cordon and drain the worker, then remove its node object
+      when: bareplane_retire_node.stdout | length > 0
+      block:
+        - name: Cordon the worker
+          ansible.builtin.command:
+            argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, --request-timeout=10s, cordon, "{{ bareplane_worker_node }}"]
+          changed_when: true
+
+        - name: Drain the worker while honoring PodDisruptionBudgets
+          ansible.builtin.command:
+            argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, --request-timeout=30s, drain, "{{ bareplane_worker_node }}",
+                   --ignore-daemonsets, --delete-emptydir-data, --skip-wait-for-delete-timeout=60, --timeout=600s]
+          changed_when: true
+
+        - name: Delete the worker node object
+          ansible.builtin.command:
+            argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, --request-timeout=30s, delete, node, "{{ bareplane_worker_node }}", --wait=true]
+          changed_when: true
+
+    - name: Read the remaining topology
+      ansible.builtin.command:
+        argv: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, --request-timeout=10s, get, nodes, -o, json]
+      changed_when: false
+      register: bareplane_retire_topology
+
+    - name: Require exactly the other desired machines to remain
+      ansible.builtin.assert:
+        that: ((bareplane_retire_topology.stdout | from_json)['items'] | map(attribute='metadata.name') | sort) == ((bareplane_control_planes + bareplane_workers) | difference([bareplane_worker_node]) | sort)
+        quiet: true
+        fail_msg: The remaining topology is not exactly the other desired machines.
+
+    - name: Require every remaining machine to be Ready
+      ansible.builtin.assert:
+        that: (item.status.conditions | selectattr('type', 'equalto', 'Ready') | map(attribute='status') | list) == ['True']
+        quiet: true
+        fail_msg: "{{ item.metadata.name }} is not Ready after retiring the worker."
+      loop: "{{ (bareplane_retire_topology.stdout | from_json)['items'] }}"
+      loop_control:
+        label: "{{ item.metadata.name }}"

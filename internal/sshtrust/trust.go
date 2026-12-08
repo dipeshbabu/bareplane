@@ -921,3 +921,6 @@ func reserveBackupPath(parent string) (string, error) {
 	}
 	return path, nil
 }
+
+// KnownHostsName returns the OpenSSH known_hosts name for host and port.
+func KnownHostsName(host string, port int) string { return knownHostsName(host, port) }

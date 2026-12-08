@@ -26,29 +26,40 @@ func phaseArguments(request Request) ([]string, error) {
 	tls := request.KubeletServingTLS
 	snapshot := request.EtcdSnapshotID != ""
 	cilium := request.CiliumUpgradeFrom != ""
+	replace := request.ReplaceWorker != ""
 	if argo {
 		phase, kind := "argocd", "argocd-input"
 		if request.Argo.Handoff {
 			phase, kind = "handoff", "handoff-input"
 		}
-		valid = !recovery && !tls && !snapshot && !cilium && request.Phase == phase && validDigest(request.Argo.Contract) &&
+		valid = !recovery && !tls && !snapshot && !cilium && !replace && request.Phase == phase && validDigest(request.Argo.Contract) &&
 			request.Argo.PayloadDir == filepath.Join(request.StateDir, kind) &&
 			(!request.Argo.Handoff || validDigest(request.Argo.HandoffContract))
 	}
 	if recovery {
-		valid = !argo && !tls && !snapshot && !cilium && validResetID(request.RecoveryID) && (request.Phase == "reset_validate" || request.Phase == "reset_execute")
+		valid = !argo && !tls && !snapshot && !cilium && !replace && validResetID(request.RecoveryID) && (request.Phase == "reset_validate" || request.Phase == "reset_execute")
 	}
 	if tls {
-		valid = !argo && !recovery && !snapshot && !cilium && request.Phase == "health"
+		valid = !argo && !recovery && !snapshot && !cilium && !replace && request.Phase == "health"
 	}
 	if snapshot {
-		valid = !argo && !recovery && !tls && !cilium && request.Phase == "health" && ValidSnapshotID(request.EtcdSnapshotID)
+		valid = !argo && !recovery && !tls && !cilium && !replace && request.Phase == "health" && ValidSnapshotID(request.EtcdSnapshotID)
 	}
 	if cilium {
-		valid = !argo && !recovery && !tls && !snapshot && request.Phase == "health" && reviewedCilium(request.CiliumUpgradeFrom)
+		valid = !argo && !recovery && !tls && !snapshot && !replace && request.Phase == "health" && reviewedCilium(request.CiliumUpgradeFrom)
+	}
+	if replace {
+		others := argo || recovery || tls || snapshot || cilium
+		switch request.ReplaceStage {
+		case "retire":
+			valid = !others && request.Phase == "health" && request.Limit == ""
+		case "join":
+			valid = !others && ((request.Phase == "health" && request.Limit == "") ||
+				((request.Phase == "host_prepare" || request.Phase == "kubernetes_install" || request.Phase == "join") && validLimit(request.Limit, request.ReplaceWorker)))
+		}
 	}
 	for _, phase := range phases {
-		if !recovery && !argo && !tls && !snapshot && !cilium && phase == request.Phase {
+		if !recovery && !argo && !tls && !snapshot && !cilium && !replace && request.Limit == "" && phase == request.Phase {
 			valid = true
 		}
 	}
@@ -72,6 +83,13 @@ func phaseArguments(request Request) ([]string, error) {
 			"bareplane_gitops_root_path": request.Argo.RootPath, "bareplane_argocd_input": request.Argo.PayloadDir,
 			"bareplane_gitops_contract": request.Argo.Contract})
 		args = append(args, "--extra-vars", string(variables))
+	}
+	if replace && request.ReplaceStage == "retire" {
+		variables, _ := json.Marshal(map[string]any{"bareplane_worker_retire_approved": true, "bareplane_worker_node": request.ReplaceWorker})
+		return append(args, "--extra-vars", string(variables), "worker_retire.yaml"), nil
+	}
+	if request.Limit != "" {
+		args = append(args, "--limit", request.Limit)
 	}
 	if cilium {
 		variables, _ := json.Marshal(map[string]any{"bareplane_cilium_upgrade_approved": true, "bareplane_cilium_previous_version": request.CiliumUpgradeFrom})

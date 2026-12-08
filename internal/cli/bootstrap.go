@@ -33,6 +33,7 @@ const bootstrapUsage = `Usage:
   bareplane bootstrap kubelet-tls --approve <cluster-name> [path]
   bareplane bootstrap etcd-snapshot --approve <cluster-name> [path]
   bareplane bootstrap cilium-upgrade --approve <cluster-name> [path]
+  bareplane bootstrap replace-worker --approve <cluster-name> --node <worker> [path]
 
 Commands:
   render     Render the deterministic Ansible bootstrap bundle offline
@@ -47,6 +48,7 @@ Commands:
   kubelet-tls  Enable or renew inventory-verified kubelet serving certificates
   etcd-snapshot  Save a verified, restore-checked etcd snapshot to private state
   cilium-upgrade  Upgrade bootstrap-owned Cilium to the configured reviewed version
+  replace-worker  Retire a worker, then rejoin its reprovisioned machine
 `
 
 func runBootstrap(args []string, stdout, stderr io.Writer) int {
@@ -78,6 +80,8 @@ func runBootstrap(args []string, stdout, stderr io.Writer) int {
 		return runBootstrapApply(args[1:], stdout, stderr, bootstrapapply.Options{RecoverCredentials: true})
 	case "kubelet-tls":
 		return runBootstrapApply(args[1:], stdout, stderr, bootstrapapply.Options{KubeletServingTLS: true})
+	case "replace-worker":
+		return runBootstrapReplaceWorker(args[1:], stdout, stderr)
 	case "cilium-upgrade":
 		return runBootstrapApply(args[1:], stdout, stderr, bootstrapapply.Options{CiliumUpgrade: true})
 	case "etcd-snapshot":
