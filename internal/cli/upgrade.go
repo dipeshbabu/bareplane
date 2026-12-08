@@ -72,6 +72,6 @@ func runUpgradePlan(args []string, stdout, stderr io.Writer, reader upgradeplan.
 	for i, step := range plan.Steps {
 		fmt.Fprintf(stdout, "  %d. %s\n", i+1, step)
 	}
-	fmt.Fprintln(stdout, "This is a read-only plan. Bareplane does not execute upgrades yet; do not re-run bootstrap apply to upgrade. No changes were made.")
+	fmt.Fprintln(stdout, "This is a read-only plan. Run it with 'bareplane bootstrap kubernetes-upgrade'; do not re-run bootstrap apply to upgrade. No changes were made.")
 	return 0
 }

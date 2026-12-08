@@ -26,7 +26,7 @@ func TestRunCommandHelpHasNoSideEffects(t *testing.T) {
 		"terraform plan", "terraform apply",
 		"bootstrap render", "bootstrap doctor", "bootstrap check", "bootstrap trust",
 		"bootstrap preflight", "bootstrap apply", "bootstrap diagnose", "bootstrap reset",
-		"bootstrap recover-kubeconfig", "bootstrap kubelet-tls", "bootstrap etcd-snapshot", "bootstrap cilium-upgrade", "bootstrap replace-worker", "bootstrap replace-control-plane",
+		"bootstrap recover-kubeconfig", "bootstrap kubelet-tls", "bootstrap etcd-snapshot", "bootstrap cilium-upgrade", "bootstrap replace-worker", "bootstrap replace-control-plane", "bootstrap kubernetes-upgrade",
 		"gitops render", "gitops plan", "gitops install", "gitops handoff",
 		"upgrade plan", "backup create", "backup verify", "backup restore",
 	}

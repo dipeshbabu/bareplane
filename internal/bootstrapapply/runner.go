@@ -27,28 +27,32 @@ func phaseArguments(request Request) ([]string, error) {
 	snapshot := request.EtcdSnapshotID != ""
 	cilium := request.CiliumUpgradeFrom != ""
 	replace := request.ReplaceWorker != ""
+	upgrade := request.KubernetesUpgradeFrom != ""
 	if argo {
 		phase, kind := "argocd", "argocd-input"
 		if request.Argo.Handoff {
 			phase, kind = "handoff", "handoff-input"
 		}
-		valid = !recovery && !tls && !snapshot && !cilium && !replace && request.Phase == phase && validDigest(request.Argo.Contract) &&
+		valid = !recovery && !tls && !snapshot && !cilium && !replace && !upgrade && request.Phase == phase && validDigest(request.Argo.Contract) &&
 			request.Argo.PayloadDir == filepath.Join(request.StateDir, kind) &&
 			(!request.Argo.Handoff || validDigest(request.Argo.HandoffContract))
 	}
 	if recovery {
-		valid = !argo && !tls && !snapshot && !cilium && !replace && validResetID(request.RecoveryID) && (request.Phase == "reset_validate" || request.Phase == "reset_execute")
+		valid = !argo && !tls && !snapshot && !cilium && !replace && !upgrade && validResetID(request.RecoveryID) && (request.Phase == "reset_validate" || request.Phase == "reset_execute")
 	}
 	if tls {
-		valid = !argo && !recovery && !snapshot && !cilium && !replace && request.Phase == "health"
+		valid = !argo && !recovery && !snapshot && !cilium && !replace && !upgrade && request.Phase == "health"
 	}
 	if snapshot {
-		valid = !argo && !recovery && !tls && !cilium && !replace && request.Phase == "health" && ValidSnapshotID(request.EtcdSnapshotID)
+		valid = !argo && !recovery && !tls && !cilium && !replace && !upgrade && request.Phase == "health" && ValidSnapshotID(request.EtcdSnapshotID)
 	}
 	if cilium {
-		valid = !argo && !recovery && !tls && !snapshot && !replace && request.Phase == "health" && reviewedCilium(request.CiliumUpgradeFrom)
+		valid = !argo && !recovery && !tls && !snapshot && !replace && !upgrade && request.Phase == "health" && reviewedCilium(request.CiliumUpgradeFrom)
 	}
-	if replace {
+	if upgrade {
+		valid = !(argo || recovery || tls || snapshot || cilium || replace) && request.Phase == "health" && request.Limit == "" &&
+			upgradeVersion.MatchString(request.KubernetesUpgradeFrom)
+	} else if replace {
 		others := argo || recovery || tls || snapshot || cilium
 		switch request.ReplaceStage {
 		case "retire":
@@ -60,7 +64,7 @@ func phaseArguments(request Request) ([]string, error) {
 		}
 	}
 	for _, phase := range phases {
-		if !recovery && !argo && !tls && !snapshot && !cilium && !replace && request.Limit == "" && phase == request.Phase {
+		if !recovery && !argo && !tls && !snapshot && !cilium && !replace && !upgrade && request.Limit == "" && phase == request.Phase {
 			valid = true
 		}
 	}
@@ -84,6 +88,10 @@ func phaseArguments(request Request) ([]string, error) {
 			"bareplane_gitops_root_path": request.Argo.RootPath, "bareplane_argocd_input": request.Argo.PayloadDir,
 			"bareplane_gitops_contract": request.Argo.Contract})
 		args = append(args, "--extra-vars", string(variables))
+	}
+	if upgrade {
+		variables, _ := json.Marshal(map[string]any{"bareplane_kubernetes_upgrade_approved": true, "bareplane_kubernetes_previous_version": request.KubernetesUpgradeFrom})
+		return append(args, "--extra-vars", string(variables), "kubernetes_upgrade.yaml"), nil
 	}
 	if replace && request.ReplaceStage == "retire" {
 		if request.ReplaceControlPlane {
