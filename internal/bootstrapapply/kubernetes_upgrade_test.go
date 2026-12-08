@@ -45,6 +45,10 @@ func TestKubernetesUpgradeProvesVersionRequiresSnapshotAndResumes(t *testing.T) 
 		t.Fatalf("upgrade ran without a snapshot: %v", err)
 	}
 	recentSnapshot(t, f, time.Now())
+	// Serving-TLS receipts no longer block: the upgrade rebases them on nodes.
+	if err := os.WriteFile(filepath.Join(filepath.Dir(f.trust), "kubelet-tls-lab-control-1-"+strings.Repeat("ab", 32)+".json"), []byte("{}"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	if err := Apply(context.Background(), upgrade); err == nil {
 		t.Fatal("interrupted upgrade accepted")
 	}
@@ -104,11 +108,8 @@ func TestKubernetesUpgradeRefusals(t *testing.T) {
 	}
 	options := f.options
 	options.KubernetesUpgradeFrom = "1.36.3"
-	options.Runner = never
-	if err := Apply(context.Background(), options); err == nil || !strings.Contains(err.Error(), "kubelet serving TLS") {
-		t.Fatalf("upgrade accepted serving-TLS receipts: %v", err)
-	}
 	options.CiliumUpgrade = true
+	options.Runner = never
 	if err := Apply(context.Background(), options); err == nil {
 		t.Fatal("mixed maintenance accepted")
 	}

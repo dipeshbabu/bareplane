@@ -109,17 +109,3 @@ func proveKubernetesUpgrade(cfg config.Config, from, recorded string) error {
 	}
 	return nil
 }
-
-// refuseServingTLSReceipts blocks upgrades on clusters with kubelet serving
-// TLS receipts, which bind the Kubernetes version into node identity and do
-// not yet have a reviewed upgrade transition.
-func refuseServingTLSReceipts(stateDir string) error {
-	matches, err := filepath.Glob(filepath.Join(stateDir, "kubelet-tls-*.json"))
-	if err != nil {
-		return err
-	}
-	if len(matches) > 0 {
-		return errors.New("kubelet serving TLS receipts bind the current Kubernetes version; upgrading clusters with bootstrap kubelet-tls is not supported yet")
-	}
-	return nil
-}

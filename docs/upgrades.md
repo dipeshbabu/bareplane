@@ -85,8 +85,6 @@ It also requires:
 - a verified etcd snapshot from the last 24 hours
 - the bootstrap maintenance guards: approval, lock, preflight and
   input-change detection
-- no kubelet serving TLS receipts. Those bind the Kubernetes version into node
-  identity and have no reviewed upgrade transition yet.
 
 It records the step privately, then runs the sequence above. For each node,
 one at a time and primary first:
@@ -101,6 +99,15 @@ one at a time and primary first:
    kubelet.
 5. Wait for Ready at the target version with an unchanged node UID.
 6. Uncordon it and rebind its ownership markers to the target version.
+7. After every node is upgraded, a final serial pass carries
+   [kubelet serving TLS](kubelet-tls.md) across on each node where it is enabled. `kubeadm upgrade` rewrites `/var/lib/kubelet/config.yaml` from the
+   cluster's `kubelet-config` ConfigMap and drops the node-local
+   `serverTLSBootstrap: true`. The controller strictly plans the same
+   single-field change on the new bytes. The node accepts them as its new
+   original only after a completed transition, refuses any other byte change,
+   records the new backup, and restarts kubelet on the reviewed setting. The
+   already approved serving certificate stays in use, so a later
+   `bootstrap kubelet-tls` makes no new approvals.
 
 A final play reruns topology and the full health gate. Only then is bootstrap
 progress rebound and the record removed. An interrupted upgrade resumes from

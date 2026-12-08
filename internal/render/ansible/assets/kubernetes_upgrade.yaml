@@ -44,6 +44,19 @@
   roles:
     - role: kubernetes_upgrade
 
+- name: Carry kubelet serving TLS onto every upgraded kubelet configuration
+  hosts: control_plane:workers
+  order: inventory
+  serial: 1
+  gather_facts: false
+  become: true
+  any_errors_fatal: true
+  tasks:
+    - name: Rebase a completed serving-TLS transition after kubeadm finished
+      ansible.builtin.include_role:
+        name: kubernetes_upgrade
+        tasks_from: tls.yaml
+
 - name: Verify the complete topology and health at the target version
   hosts: "control_plane[0]"
   gather_facts: false

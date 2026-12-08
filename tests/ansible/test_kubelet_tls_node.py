@@ -108,3 +108,61 @@ class ServingNodeTests(unittest.TestCase):
             with patch.object(self.node.time, 'monotonic', side_effect=[0, 11]):
                 with self.assertRaises(self.node.NodeTLSRefusal):
                     self.node.wait_process_contract(self.identity)
+
+    def upgraded_config(self):
+        # kubeadm upgrade rewrites config.yaml from the kubelet-config ConfigMap
+        # without the node-local serving flag.
+        upgraded = b'apiVersion: kubelet.config.k8s.io/v1beta1\nkind: KubeletConfiguration\n'
+        self.config.write_bytes(upgraded)
+        return upgraded, upgraded + b'serverTLSBootstrap: true\n'
+
+    def test_rebase_reapplies_the_single_field_after_a_kubeadm_upgrade(self):
+        self.node.configure(self.original, self.target, self.record(), self.identity)
+        upgraded, rebased = self.upgraded_config()
+        self.assertTrue(self.node.rebase(upgraded, rebased, self.record(), self.identity))
+        self.assertEqual(self.config.read_bytes(), rebased)
+        self.assertEqual((self.root / 'kubelet-config-before-tls.yaml').read_bytes(), upgraded)
+        state = self.record().data['state']
+        self.assertEqual(state['stage'], 'complete')
+        self.assertEqual(state['originalSHA256'], self.node.fingerprint(upgraded))
+        self.assertEqual(state['targetSHA256'], self.node.fingerprint(rebased))
+        self.assertEqual(len(self.restarts), 2)
+        # A repeated rebase on the settled configuration changes nothing.
+        self.assertFalse(self.node.rebase(upgraded, rebased, self.record(), self.identity))
+        self.assertEqual(len(self.restarts), 2)
+
+    def test_rebase_after_kubeadm_restores_the_exact_pre_tls_bytes(self):
+        # kubeadm commonly rewrites config.yaml back to the very bytes that were
+        # the original before serving TLS was enabled.
+        self.node.configure(self.original, self.target, self.record(), self.identity)
+        self.config.write_bytes(self.original)
+        self.assertTrue(self.node.rebase(self.original, self.target, self.record(), self.identity))
+        self.assertEqual(self.config.read_bytes(), self.target)
+        self.assertEqual(self.record().data['state']['stage'], 'complete')
+        self.assertEqual((self.root / 'kubelet-config-before-tls.yaml').read_bytes(), self.original)
+        self.assertEqual(len(self.restarts), 2)
+
+    def test_interrupted_rebase_resumes_the_same_planned_target(self):
+        self.node.configure(self.original, self.target, self.record(), self.identity)
+        upgraded, rebased = self.upgraded_config()
+        with patch.object(self.owned, 'run', side_effect=subprocess.TimeoutExpired('systemctl', 15)):
+            with self.assertRaises(subprocess.TimeoutExpired):
+                self.node.rebase(upgraded, rebased, self.record(), self.identity)
+        self.assertEqual(self.record().data['state']['stage'], 'configured')
+        self.assertTrue(self.node.rebase(upgraded, rebased, self.record(), self.identity))
+        self.assertEqual(self.record().data['state']['stage'], 'complete')
+
+    def test_rebase_refuses_unrelated_bytes_unplanned_configuration_and_unfinished_transitions(self):
+        upgraded, rebased = self.upgraded_config()
+        with self.assertRaises(ValueError):
+            self.node.rebase(upgraded, rebased, self.record(), self.identity)
+        self.config.write_bytes(self.original)
+        self.node.configure(self.original, self.target, self.record(), self.identity)
+        upgraded, rebased = self.upgraded_config()
+        with self.assertRaises(ValueError):
+            self.node.rebase(upgraded, rebased + b'tlsCertFile: /foreign\n', self.record(), self.identity)
+        self.config.write_bytes(b'operator edit\n')
+        with self.assertRaises(ValueError):
+            self.node.rebase(upgraded, rebased, self.record(), self.identity)
+        self.assertEqual(self.config.read_bytes(), b'operator edit\n')
+        self.assertEqual(self.record().data['state']['stage'], 'complete')

@@ -96,3 +96,11 @@ CI covers adversarial inputs, interruption, renewal under the same CA and reset
 ownership. A required four-node VM check verifies primary, joined control-plane
 and worker serving TLS and unchanged reruns. The recovery VM tests TLS before
 reset and after rebootstrap under a new CA.
+
+## Kubernetes upgrades
+
+`bootstrap kubernetes-upgrade` keeps serving TLS enabled. After kubeadm rewrites
+each node's kubelet configuration, it reapplies only `serverTLSBootstrap: true`
+under the same strict plan and private node record. It never approves a new
+CSR. A later `bootstrap kubelet-tls` run verifies the same receipts without
+approvals or kubelet restarts. See [upgrade planning](upgrades.md).

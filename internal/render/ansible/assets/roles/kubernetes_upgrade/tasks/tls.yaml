@@ -1,0 +1,83 @@
+---
+# Runs after every node's kubeadm upgrade has finished. kubeadm rewrites
+# /var/lib/kubelet/config.yaml from the cluster's kubelet-config ConfigMap and
+# drops the node-local serving-TLS setting; carry a completed
+# `bootstrap kubelet-tls` transition onto the upgraded bytes with the same
+# strict single-field plan. The approved certificate is unchanged.
+- name: Name the serving-TLS carry-over inputs
+  ansible.builtin.set_fact:
+    bareplane_upgrade_primary: "{{ inventory_hostname == bareplane_primary_control_plane }}"
+    bareplane_upgrade_kubeconfig: [kubectl, --kubeconfig, /etc/kubernetes/admin.conf, --request-timeout=20s]
+
+- name: Discover the authenticated machine address
+  bareplane_vip_probe:
+    vip: "{{ bareplane_api_vip }}"
+    check_conflicts: false
+  register: bareplane_vip_facts
+
+- name: Detect this node's serving-TLS record
+  ansible.builtin.stat:
+    path: /var/lib/bareplane/bootstrap/kubelet-tls.json
+    follow: false
+  register: bareplane_upgrade_tls_record
+
+- name: Carry serving TLS across the upgrade
+  when: bareplane_upgrade_tls_record.stat.exists
+  block:
+    - name: Read the upgraded kubelet configuration
+      ansible.builtin.slurp:
+        src: /var/lib/kubelet/config.yaml
+      register: bareplane_upgrade_kubelet_config
+      no_log: true
+
+    - name: Plan the strict single-field transition on the controller
+      bareplane_kubelet_tls:
+        operation: plan
+        configuration: "{{ bareplane_upgrade_kubelet_config.content }}"
+      delegate_to: localhost
+      become: false
+      vars:
+        ansible_python_interpreter: "{{ ansible_playbook_python }}"
+      register: bareplane_upgrade_tls_plan
+      no_log: true
+
+    - name: Read the node for serving-TLS ownership proof
+      ansible.builtin.command:
+        argv: "{{ bareplane_upgrade_kubeconfig + ['get', 'node', inventory_hostname, '-o', 'json'] }}"
+      delegate_to: "{{ bareplane_primary_control_plane }}"
+      changed_when: false
+      register: bareplane_upgrade_tls_node
+
+    - name: Rebase the completed serving-TLS transition onto the upgraded configuration
+      bareplane_kubelet_tls_node:
+        operation: rebase
+        approved: "{{ bareplane_kubernetes_upgrade_approved | default(false) }}"
+        identity:
+          cluster: "{{ bareplane_cluster }}"
+          name: "{{ inventory_hostname }}"
+          address: "{{ bareplane_vip_facts.node_address }}"
+          endpoint: "{{ bareplane_api_vip }}:{{ bareplane_api_port }}"
+          control_plane: "{{ inventory_hostname in bareplane_control_planes }}"
+          version: "{{ bareplane_kubernetes_version }}"
+          ca_sha256: "{{ hostvars[bareplane_primary_control_plane].bareplane_join_primary.ca_sha256 }}"
+        node: "{{ bareplane_upgrade_tls_node.stdout | from_json }}"
+        primary: "{{ bareplane_upgrade_primary }}"
+        vip: "{{ bareplane_api_vip }}"
+        original: "{{ bareplane_upgrade_kubelet_config.content }}"
+        target_hex: "{{ bareplane_upgrade_tls_plan.target_hex }}"
+      register: bareplane_upgrade_tls_rebase
+      ignore_errors: true
+      no_log: true
+
+    # The module's failure messages name only the refused check and code
+    # location, never configuration bytes or credentials.
+    - name: Report a refused serving-TLS rebase without configuration content
+      ansible.builtin.fail:
+        msg: "{{ bareplane_upgrade_tls_rebase.msg | default('Serving-TLS rebase failed') }}"
+      when: bareplane_upgrade_tls_rebase.failed | default(false)
+
+    - name: Wait for the node to be Ready again on the serving-TLS configuration
+      ansible.builtin.command:
+        argv: "{{ bareplane_upgrade_kubeconfig + ['wait', '--for=condition=Ready', 'node/' ~ inventory_hostname, '--timeout=300s'] }}"
+      delegate_to: "{{ bareplane_primary_control_plane }}"
+      changed_when: false

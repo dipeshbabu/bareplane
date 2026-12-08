@@ -309,7 +309,7 @@ def main():
                 if control_plane_replacement_mode:
                     run_control_plane_replacement_acceptance(run, REPO, config_path, trust, names, command, rebuild)
                 if kubernetes_upgrade_mode:
-                    run_kubernetes_upgrade_acceptance(run, REPO, config_path, trust, names, command, write_yaml, previous_kubectl)
+                    run_kubernetes_upgrade_acceptance(run, REPO, config_path, trust, names, command, write_yaml, previous_kubectl, ssh)
                 if argocd_mode:
                     kubectl = ['kubectl', '--kubeconfig', str(trust / 'admin.conf'), '--request-timeout=10s']
 
