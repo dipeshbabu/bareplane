@@ -41,6 +41,9 @@ type Request struct {
 	KubeletServingTLS   bool
 	EtcdSnapshotID      string
 	CiliumUpgradeFrom   string
+	ReplaceWorker       string
+	ReplaceStage        string
+	Limit               string
 }
 
 type Runner func(context.Context, Request) error
@@ -55,6 +58,7 @@ type Options struct {
 	KubeletServingTLS  bool
 	EtcdSnapshotID     string
 	CiliumUpgrade      bool
+	ReplaceWorker      string
 	Runner             Runner
 	Doctor             func(bootstrapdoctor.Options) doctor.Report
 	Preflight          Preflight
@@ -83,6 +87,9 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 	}
 	if options.KubeletServingTLS && options.RecoverCredentials {
 		return errors.New("serving TLS transition cannot be combined with credential recovery")
+	}
+	if options.ReplaceWorker != "" && (options.KubeletServingTLS || options.RecoverCredentials || options.EtcdSnapshotID != "" || options.CiliumUpgrade) {
+		return errors.New("a worker replacement cannot be combined with other maintenance")
 	}
 	if options.CiliumUpgrade && (options.KubeletServingTLS || options.RecoverCredentials || options.EtcdSnapshotID != "") {
 		return errors.New("a Cilium upgrade cannot be combined with other maintenance")
@@ -168,6 +175,36 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 	} else if pending {
 		return errors.New("an explicit reset is pending; run bootstrap diagnose and finish that reset before apply")
 	}
+	replacement, replacing, err := ReadWorkerReplacement(path)
+	if err != nil {
+		return err
+	}
+	if replacing && options.ReplaceWorker != replacement.Node {
+		return fmt.Errorf("worker %s is being replaced; finish it with bareplane bootstrap replace-worker --node %s before other bootstrap work", replacement.Node, replacement.Node)
+	}
+	replaceStage, replaceHost := "", ""
+	if options.ReplaceWorker != "" {
+		if !exists || state.Completed != len(phases) || (state.Active != "" && state.Active != "health") {
+			return errors.New("a worker replacement requires an already completed matching Kubernetes bootstrap")
+		}
+		if replaceHost, err = workerHostName(cfg, options.ReplaceWorker); err != nil {
+			return err
+		}
+		replaceStage = "retire"
+		if replacing {
+			if replacement.Cluster != cfg.Metadata.Name || replacement.Contract != state.Contract || replacement.Trust != state.Trust {
+				return errors.New("the worker replacement record does not match recorded bootstrap progress")
+			}
+			current, err := readBoundedFile(knownHosts, sshtrust.MaximumKnownHostsSize)
+			if err != nil {
+				return err
+			}
+			if trust != state.Trust && !trustChangedOnlyFor([]byte(replacement.KnownHosts), current, replaceHost) {
+				return errors.New("SSH trust changed for machines other than the replaced worker; review the rotation before continuing")
+			}
+			replaceStage = "join"
+		}
+	}
 	previousCilium := ""
 	if options.CiliumUpgrade {
 		if !exists || state.Completed != len(phases) || (state.Active != "" && state.Active != "health") {
@@ -182,7 +219,7 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 			return err
 		}
 	}
-	if exists && (state.Cluster != cfg.Metadata.Name || (state.Contract != contract && previousCilium == "") || state.Trust != trust) {
+	if exists && (state.Cluster != cfg.Metadata.Name || (state.Contract != contract && previousCilium == "") || (state.Trust != trust && replaceStage != "join")) {
 		return errors.New("bootstrap progress belongs to different configuration or SSH identities; use explicit recovery, not implicit adoption")
 	}
 	if !exists {
@@ -223,7 +260,22 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 	if start == len(phases) {
 		start--
 	}
+	var sequence []int
 	for index := start; index < len(phases); index++ {
+		sequence = append(sequence, index)
+	}
+	var retiredKnownHosts []byte
+	switch replaceStage {
+	case "retire":
+		if retiredKnownHosts, err = readBoundedFile(knownHosts, sshtrust.MaximumKnownHostsSize); err != nil {
+			return err
+		}
+	case "join":
+		// Prepare, install and join only the reprovisioned worker, then prove
+		// the complete cluster with the full health gate.
+		sequence = []int{0, 1, 5, 7}
+	}
+	for _, index := range sequence {
 		if err := ctx.Err(); err != nil {
 			return err
 		}
@@ -262,7 +314,14 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 			return errors.New("private-key path contains an unsupported OpenSSH expansion")
 		}
 		request := Request{Phase: phase, BundleDir: bundle, StateDir: stateDir, PrivateKeyFile: key, KnownHostsFile: knownHosts,
-			KubeletServingTLS: options.KubeletServingTLS, EtcdSnapshotID: options.EtcdSnapshotID, CiliumUpgradeFrom: previousCilium}
+			KubeletServingTLS: options.KubeletServingTLS, EtcdSnapshotID: options.EtcdSnapshotID, CiliumUpgradeFrom: previousCilium,
+			ReplaceWorker: options.ReplaceWorker, ReplaceStage: replaceStage}
+		if replaceStage == "join" && phase != "health" {
+			request.Limit = options.ReplaceWorker
+			if phase == "join" {
+				request.Limit = primaryControlPlane(current) + "," + options.ReplaceWorker
+			}
+		}
 		if realRunner {
 			if err := validateControllerTools(ctx, request, current.Spec.Kubernetes.Version, options.LookPath); err != nil {
 				return err
@@ -305,6 +364,10 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 			return err
 		}
 		state.Active, state.Log = phase, filepath.Base(logPath)
+		if replaceStage != "" {
+			// A completed cluster may only record a pending health rerun.
+			state.Active = "health"
+		}
 		if err := saveProgress(path, state); err != nil {
 			log.Close()
 			return err
@@ -340,6 +403,27 @@ func Apply(ctx context.Context, options Options) (returnErr error) {
 			return fmt.Errorf("phase finished but its progress could not be recorded: %w", err)
 		}
 		options.Event(Event{phase, "PASS", "phase completed and progress recorded"})
+	}
+	switch replaceStage {
+	case "retire":
+		record := WorkerReplacement{Version: 1, Cluster: cfg.Metadata.Name, Node: options.ReplaceWorker, Stage: "retired",
+			Contract: state.Contract, Trust: state.Trust, KnownHosts: string(retiredKnownHosts)}
+		if err := retireKubeletTLSReceipts(stateDir, options.ReplaceWorker); err != nil {
+			return err
+		}
+		if err := saveWorkerReplacement(path, record); err != nil {
+			return fmt.Errorf("worker retired but its replacement record could not be saved: %w", err)
+		}
+		options.Event(Event{"replace_worker", "PASS", options.ReplaceWorker + " drained and removed; reprovision it, approve its new host key with bootstrap trust --rotate, then rerun replace-worker"})
+	case "join":
+		state.Trust = trust
+		if err := saveProgress(path, state); err != nil {
+			return fmt.Errorf("worker joined but progress could not be rebound to the rotated trust: %w", err)
+		}
+		if err := removeWorkerReplacement(path); err != nil {
+			return err
+		}
+		options.Event(Event{"replace_worker", "PASS", options.ReplaceWorker + " rejoined; progress rebound to the rotated SSH trust"})
 	}
 	if previousCilium != "" {
 		// Only a verified upgrade and health gate rebind progress to the new

@@ -22,7 +22,9 @@ func runBootstrapApply(args []string, stdout, stderr io.Writer, dependencies ...
 		options = dependencies[0]
 	}
 	command := "apply"
-	if options.CiliumUpgrade {
+	if options.ReplaceWorker != "" {
+		command = "replace-worker"
+	} else if options.CiliumUpgrade {
 		command = "cilium-upgrade"
 	} else if options.EtcdSnapshotID != "" {
 		command = "etcd-snapshot"
@@ -63,7 +65,13 @@ func runBootstrapApply(args []string, stdout, stderr io.Writer, dependencies ...
 		}
 		return 1
 	}
-	if options.CiliumUpgrade {
+	if options.ReplaceWorker != "" {
+		if _, pending, err := bootstrapapply.ReadWorkerReplacement(options.ConfigPath); err == nil && pending {
+			fmt.Fprintf(stdout, "%s retired. Reprovision the machine with the same name and address, run 'bareplane bootstrap trust --rotate', then rerun this command to rejoin it.\n", options.ReplaceWorker)
+		} else {
+			fmt.Fprintf(stdout, "%s rejoined and cluster health is verified\n", options.ReplaceWorker)
+		}
+	} else if options.CiliumUpgrade {
 		fmt.Fprintln(stdout, "bootstrap-owned Cilium matches the configured reviewed version and cluster health is verified")
 	} else if options.EtcdSnapshotID != "" {
 		record, err := bootstrapapply.VerifySnapshot(options.ConfigPath, *approval, options.EtcdSnapshotID)
