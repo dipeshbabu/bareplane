@@ -108,6 +108,7 @@ The `minimal` profile starts with Argo CD. Use [explicit component selections](d
 - [Observability](docs/observability.md) and [retained local storage](docs/storage.md)
 - [Node Feature Discovery](docs/node-feature-discovery.md) hardware labels, including an NVIDIA GPU node rule
 - [PostgreSQL](docs/postgres.md) with off-host Barman Cloud backups and a tested restore
+- [Kafka](docs/kafka.md) in KRaft mode with retained volumes and tested broker recovery
 
 Each integration has configuration and dependency requirements. The AI/GPU and data profiles remain unavailable until all of their components are implemented and verified.
 

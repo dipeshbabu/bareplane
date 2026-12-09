@@ -13,11 +13,11 @@ class ComponentAcceptance:
     def __init__(self, kubectl, repository, component):
         if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('BAREPLANE_DISPOSABLE_VM') != '1':
             raise RuntimeError('Component acceptance is restricted to disposable GitHub runners')
-        if component not in {'cert-manager', 'metrics-server', 'external-dns', 'secrets-sops', 'vault', 'observability', 'storage', 'storage-existing', 'node-feature-discovery', 'postgres'}:
+        if component not in {'cert-manager', 'metrics-server', 'external-dns', 'secrets-sops', 'vault', 'observability', 'storage', 'storage-existing', 'node-feature-discovery', 'postgres', 'kafka'}:
             raise RuntimeError('Unknown disposable component fixture')
         logical = 'storage' if component == 'storage-existing' else component
         fixture = 'existing-storage' if component == 'storage-existing' else component
-        self.kubectl, self.namespace, self.name = kubectl, {'vault': 'vault-secrets', 'storage': 'local-storage', 'storage-existing': 'storage-contract', 'postgres': 'cnpg-system'}.get(component, component), 'lab-' + logical
+        self.kubectl, self.namespace, self.name = kubectl, {'vault': 'vault-secrets', 'storage': 'local-storage', 'storage-existing': 'storage-contract', 'postgres': 'cnpg-system', 'kafka': 'data-kafka'}.get(component, component), 'lab-' + logical
         self.revision = os.environ.get('BAREPLANE_TEST_GIT_REF', '')
         source_repo = os.environ.get('BAREPLANE_TEST_GIT_REPO', '')
         if not re.fullmatch('[0-9a-f]{40}', self.revision) or not re.fullmatch(r'https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git', source_repo):
@@ -94,6 +94,16 @@ class ComponentAcceptance:
                 items = self.api('get', kind, '-n', self.namespace, '-o', 'json').get('items', [])
                 print('Disposable ' + kind + ': ' + json.dumps([dict(name=item['metadata']['name'], conditions=[
                     {key: condition.get(key) for key in ['type', 'status', 'reason']} for condition in item.get('status', {}).get('conditions', [])]) for item in items[:20]]), flush=True)
+            if self.namespace == 'data-kafka':
+                # Operator startup errors name configuration keys and exception
+                # classes only; cluster credentials are never logged by Strimzi.
+                log = self.command('logs', 'deployment/strimzi-cluster-operator', '-n', self.namespace, '--tail=200', '--previous',
+                                   timeout=30).decode(errors='replace')
+                errors = [line[:300] for line in log.splitlines() if 'ERROR' in line or 'Exception' in line][:8]
+                print('Disposable Strimzi operator errors: ' + json.dumps(errors), flush=True)
+                kafka = self.api('get', 'kafka.kafka.strimzi.io', '-n', self.namespace, '-o', 'json').get('items', [])
+                print('Disposable Kafka conditions: ' + json.dumps([[{key: condition.get(key) for key in ['type', 'status', 'reason']}
+                                                                    for condition in item.get('status', {}).get('conditions', [])] for item in kafka]), flush=True)
             if self.namespace == 'metrics-server':
                 service = self.api('get', 'apiservice', 'v1beta1.metrics.k8s.io', '--ignore-not-found', '-o', 'json')
                 print('Disposable aggregation readiness: ' + json.dumps(dict(caPresent=bool(service.get('spec', {}).get('caBundle')),

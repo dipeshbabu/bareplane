@@ -39,6 +39,7 @@ type Spec struct {
 	Observability *ObservabilityConfig `yaml:"observability,omitempty"`
 	Storage       *StorageConfig       `yaml:"storage,omitempty"`
 	Postgres      *PostgresConfig      `yaml:"postgres,omitempty"`
+	Kafka         *KafkaConfig         `yaml:"kafka,omitempty"`
 	Features      Features             `yaml:"features"`
 	Profiles      []string             `yaml:"profiles"`
 	DNS           DNS                  `yaml:"dns"`
@@ -171,6 +172,7 @@ func (c Config) Validate() error {
 	problems = append(problems, c.validateVault()...)
 	problems = append(problems, c.validateStorage()...)
 	problems = append(problems, c.validatePostgres()...)
+	problems = append(problems, c.validateKafka()...)
 
 	if len(c.Spec.Nodes) == 0 {
 		problems = append(problems, "spec.nodes must contain at least one node group")

@@ -31,6 +31,9 @@ func (c Config) PlatformSelection() platform.Selection {
 	if c.Spec.Postgres != nil {
 		selection.Enabled = append(selection.Enabled, "postgres")
 	}
+	if c.Spec.Kafka != nil {
+		selection.Enabled = append(selection.Enabled, "kafka")
+	}
 	if c.Spec.Features.Observability || c.Spec.Observability != nil {
 		selection.Enabled = append(selection.Enabled, "observability")
 	}

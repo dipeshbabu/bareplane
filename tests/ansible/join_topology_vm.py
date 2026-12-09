@@ -25,6 +25,7 @@ from storage_acceptance import run_storage_acceptance
 from existing_storage_acceptance import run_existing_storage_acceptance
 from node_feature_acceptance import run_node_feature_acceptance
 from postgres_acceptance import run_postgres_acceptance
+from kafka_acceptance import run_kafka_acceptance
 from argo_receipt import verify_installation_rerun
 from gitops_retry import run_handoff_with_branch_retry
 from vm_resources import failure_diagnostics, host_counters
@@ -99,9 +100,10 @@ def main():
     existing_storage_mode = os.environ.get('BAREPLANE_TEST_EXISTING_STORAGE') == '1'
     node_feature_mode = os.environ.get('BAREPLANE_TEST_NODE_FEATURES') == '1'
     postgres_mode = os.environ.get('BAREPLANE_TEST_POSTGRES') == '1'
+    kafka_mode = os.environ.get('BAREPLANE_TEST_KAFKA') == '1'
     core_mode = os.environ.get('BAREPLANE_TEST_CORE_PROFILE') == '1'
     cert_manager_mode = os.environ.get('BAREPLANE_TEST_CERT_MANAGER') == '1' or metrics_mode
-    handoff_mode = os.environ.get('BAREPLANE_TEST_GITOPS_HANDOFF') == '1' or cert_manager_mode or dns_mode or sops_mode or vault_mode or observability_mode or storage_mode or core_mode or existing_storage_mode or node_feature_mode or postgres_mode
+    handoff_mode = os.environ.get('BAREPLANE_TEST_GITOPS_HANDOFF') == '1' or cert_manager_mode or dns_mode or sops_mode or vault_mode or observability_mode or storage_mode or core_mode or existing_storage_mode or node_feature_mode or postgres_mode or kafka_mode
     argocd_mode = os.environ.get('BAREPLANE_TEST_ARGOCD_INSTALL') == '1' or handoff_mode
     single_mode = recovery_mode or argocd_mode
     guests = []
@@ -161,7 +163,7 @@ def main():
             log = (vm / 'console.log').open('wb')
             logs.append(log)
             guests.append(subprocess.Popen([
-                'qemu-system-x86_64', '-enable-kvm', '-cpu', 'host', '-smp', '2', '-m', '6144' if core_mode or postgres_mode else '4096' if argocd_mode else '3072',
+                'qemu-system-x86_64', '-enable-kvm', '-cpu', 'host', '-smp', '2', '-m', '6144' if core_mode or postgres_mode or kafka_mode else '4096' if argocd_mode else '3072',
                 '-nographic', *([] if recovery_mode else ['-no-reboot']), '-drive', f'file={vm / "disk.qcow2"},if=virtio,format=qcow2',
                 '-drive', f'file={vm / "seed.img"},if=virtio,format=raw',
                 '-netdev', f'tap,id=net0,ifname={tap},script=no,downscript=no',
@@ -212,7 +214,7 @@ def main():
         config = yaml.safe_load((REPO / 'examples/bareplane.yaml').read_text())
         config['metadata']['name'] = 'lab'
         spec = config['spec']
-        spec['nodes'] = [dict(name='control', role='control-plane', count=1 if single_mode else 3, cpu=2, memoryGB=6 if core_mode or postgres_mode else 4 if argocd_mode else 3, diskGB=24)]
+        spec['nodes'] = [dict(name='control', role='control-plane', count=1 if single_mode else 3, cpu=2, memoryGB=6 if core_mode or postgres_mode or kafka_mode else 4 if argocd_mode else 3, diskGB=24)]
         if not single_mode:
             spec['nodes'].append(dict(name='worker', role='worker', count=1, cpu=2, memoryGB=3, diskGB=24))
         spec['features']['gpu'] = False
@@ -437,6 +439,8 @@ def main():
                             run_node_feature_acceptance(kubectl, REPO, names)
                         if postgres_mode:
                             run_postgres_acceptance(kubectl, REPO, work, ssh, names)
+                        if kafka_mode:
+                            run_kafka_acceptance(kubectl, REPO, ssh, names)
                         if core_mode:
                             run_core_acceptance(kubectl, REPO, work, ssh, names, receipt)
                 if recovery_mode:
