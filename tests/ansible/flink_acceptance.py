@@ -96,22 +96,30 @@ def run_flink_acceptance(kubectl, repository, work):
                 raise RuntimeError('The savepoint was not written to the off-host bucket')
             first_job = deployment()['status']['jobStatus']['jobId']
             jobmanager = api('get', 'pods', '-n', NAMESPACE, '-l', 'component=jobmanager', '-o', 'json')['items']
-            # Suspending tears the JobManager down after a final savepoint.
+            # Suspending stops the job onto a final savepoint. The operator may
+            # keep the finished JobManager briefly, so assert the savepoint and
+            # the restore rather than pod deletion timing.
             api('patch', 'flinkdeployment.flink.apache.org', JOB, '-n', NAMESPACE, '--type=merge', '-p', json.dumps({'spec': {'job': {'state': 'suspended'}}}), '-o', 'json')
-            wait_for(lambda: deployment().get('status', {}).get('lifecycleState') == 'SUSPENDED'
-                     and not api('get', 'pods', '-n', NAMESPACE, '-l', 'component=jobmanager', '-o', 'json')['items'],
-                     'Suspending did not tear down the JobManager')
-            resume_from = deployment()['status']['jobStatus'].get('upgradeSavepointPath') or ''
+            wait_for(lambda: deployment().get('status', {}).get('lifecycleState') == 'SUSPENDED', 'Suspending did not stop the job')
+            resume_from = wait_for(lambda: deployment()['status']['jobStatus'].get('upgradeSavepointPath'),
+                                   'Suspending did not record a savepoint to resume from', timeout=300)
             if not resume_from.startswith('s3://' + state + '/savepoints/'):
                 raise RuntimeError('Suspending did not record an off-host savepoint to resume from')
             api('patch', 'flinkdeployment.flink.apache.org', JOB, '-n', NAMESPACE, '--type=merge', '-p', json.dumps({'spec': {'job': {'state': 'running'}}}), '-o', 'json')
-            wait_for(running, 'The Flink drill job did not resume')
-            replaced = api('get', 'pods', '-n', NAMESPACE, '-l', 'component=jobmanager', '-o', 'json')['items']
-            if not replaced or {pod['metadata']['uid'] for pod in replaced} & {pod['metadata']['uid'] for pod in jobmanager}:
-                raise RuntimeError('The resumed job did not run on a new JobManager')
-            log = command('logs', replaced[0]['metadata']['name'], '-n', NAMESPACE, '-c', 'flink-main-container', '--tail=3000').decode(errors='replace')
-            if resume_from not in log or deployment()['status']['jobStatus']['jobId'] == '':
-                raise RuntimeError('The new JobManager did not restore the job from its savepoint')
+            wait_for(lambda: running() and deployment()['status']['jobStatus'].get('jobId') not in ('', None, first_job),
+                     'The Flink drill job did not resume as a new job')
+
+            def restored():
+                pods = [pod for pod in api('get', 'pods', '-n', NAMESPACE, '-l', 'component=jobmanager', '-o', 'json')['items']
+                        if pod['metadata']['uid'] not in {old['metadata']['uid'] for old in jobmanager}
+                        and pod.get('status', {}).get('phase') == 'Running']
+                for pod in sorted(pods, key=lambda item: item['metadata']['creationTimestamp'], reverse=True):
+                    log = command('logs', pod['metadata']['name'], '-n', NAMESPACE, '-c', 'flink-main-container', '--tail=5000').decode(errors='replace')
+                    if resume_from in log:
+                        return pod['metadata']['name']
+                return None
+
+            wait_for(restored, 'No new JobManager restored the job from its savepoint', timeout=300)
         except RuntimeError:
             diagnostics()
             raise
