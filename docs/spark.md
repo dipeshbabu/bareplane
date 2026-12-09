@@ -40,7 +40,8 @@ which uses the `restricted` Pod Security level. It contains:
   Executors get no API token.
 - **Two service accounts:** `spark-submit` for submitters and `spark-driver`
   for drivers. Both are bound to one namespace Role that can manage pods,
-  services, config maps and claims. They have no cluster-wide rights and no
+  services, config maps, claims and the per-application NetworkPolicies Spark
+  creates. They have no cluster-wide rights and no
   Secret access.
 - **A ResourceQuota:** it caps the CPU and memory of every Spark pod together.
 - **A LimitRange:** it gives helper containers default requests, so they still

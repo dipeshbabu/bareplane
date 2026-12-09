@@ -76,6 +76,10 @@ func renderSpark(cfg config.Config, files map[string][]byte) error {
 		{"apiGroups": []string{""}, "resources": []string{"pods/log"}, "verbs": []string{"get"}},
 		{"apiGroups": []string{""}, "resources": []string{"services", "configmaps", "persistentvolumeclaims"},
 			"verbs": []string{"create", "get", "list", "watch", "patch", "delete", "deletecollection"}},
+		// Spark 4.3 isolates each driver with its own NetworkPolicy, applied by
+		// the submitter and removed with the application.
+		{"apiGroups": []string{"networking.k8s.io"}, "resources": []string{"networkpolicies"},
+			"verbs": []string{"create", "get", "list", "watch", "patch", "delete", "deletecollection"}},
 	}
 	objects := []map[string]any{
 		{"apiVersion": "v1", "kind": "Namespace", "metadata": namespace},
