@@ -144,6 +144,11 @@ func Render(cfg config.Config) (map[string][]byte, error) {
 				return nil, err
 			}
 		}
+		if component.ID == "flink" {
+			if err := renderFlinkDefaults(cfg, files); err != nil {
+				return nil, err
+			}
+		}
 	}
 	for _, component := range components {
 		if component.ID == "secrets-sops" {
@@ -253,10 +258,11 @@ func application(cfg config.Config, component, sourcePath, wave string, namespac
 		policy := result["spec"].(map[string]any)["syncPolicy"].(map[string]any)
 		policy["syncOptions"] = append(policy["syncOptions"].([]string), "RespectIgnoreDifferences=true")
 	}
-	if component == "redis" || component == "clickhouse" {
+	if component == "redis" || component == "clickhouse" || component == "flink" {
 		// The API server defaults StatefulSet claim templates (apiVersion,
-		// kind, volumeMode, status). Diff the server-side dry run so those
-		// defaults are not reported as drift.
+		// kind, volumeMode, status) and normalizes generated CRD schemas
+		// (Flink). Diff the server-side dry run so those defaults are not
+		// reported as drift.
 		result["metadata"].(map[string]any)["annotations"].(map[string]string)["argocd.argoproj.io/compare-options"] = "ServerSideDiff=true"
 	}
 	if component == "postgres" {
