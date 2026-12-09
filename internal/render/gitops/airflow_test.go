@@ -65,7 +65,7 @@ func TestAirflowPayloadIsPinnedIsolatedAndReferencesOnlySecretNames(t *testing.T
 		"key: connection", "key: fernet-key", "key: jwt-secret", "key: api-secret-key", "key: admin-password",
 		"argocd.argoproj.io/hook: Sync", "airflow db migrate", "airflow fab-db migrate", "kind: NetworkPolicy",
 		"bareplane.io/airflow-client: \"true\"", "pod-security.kubernetes.io/enforce: restricted", "optional: true",
-		"name: bareplane-airflow-scheduler", "name: bareplane-airflow-dag-processor", "name: bareplane-airflow-triggerer",
+		"name: bareplane-airflow-scheduler", "value: /opt/airflow/dag-source/..data", "name: bareplane-airflow-dag-processor", "name: bareplane-airflow-triggerer",
 	} {
 		if !strings.Contains(payload, expected) {
 			t.Fatalf("airflow payload lacks %q", expected)

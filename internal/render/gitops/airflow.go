@@ -39,7 +39,10 @@ func renderAirflow(cfg config.Config, files map[string][]byte) error {
 	environment := []map[string]any{
 		plain("AIRFLOW__CORE__EXECUTOR", "LocalExecutor"),
 		plain("AIRFLOW__CORE__LOAD_EXAMPLES", "False"),
-		plain("AIRFLOW__CORE__DAGS_FOLDER", "/opt/airflow/dags"),
+		// A ConfigMap volume holds timestamped ..data symlinks that Airflow's
+		// walker rejects as a loop; its ..data entry is the current atomic
+		// snapshot, contains only regular files and is swapped on update.
+		plain("AIRFLOW__CORE__DAGS_FOLDER", "/opt/airflow/dag-source/..data"),
 		plain("AIRFLOW__CORE__AUTH_MANAGER", "airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager"),
 		plain("AIRFLOW__CORE__EXECUTION_API_SERVER_URL", "http://"+AirflowAPI+"."+config.AirflowNamespace+".svc:8080/execution/"),
 		plain("AIRFLOW__LOGGING__BASE_LOG_FOLDER", "/opt/airflow/logs"),
@@ -57,7 +60,7 @@ func renderAirflow(cfg config.Config, files map[string][]byte) error {
 		{"name": "dags", "configMap": map[string]any{"name": "airflow-dags", "optional": true}},
 		{"name": "logs", "emptyDir": map[string]any{}},
 	}
-	mounts := []map[string]any{{"name": "dags", "mountPath": "/opt/airflow/dags", "readOnly": true}, {"name": "logs", "mountPath": "/opt/airflow/logs"}}
+	mounts := []map[string]any{{"name": "dags", "mountPath": "/opt/airflow/dag-source", "readOnly": true}, {"name": "logs", "mountPath": "/opt/airflow/logs"}}
 	deployment := func(role, memory string, args []string, probe map[string]any) map[string]any {
 		name := "bareplane-airflow-" + role
 		labels := map[string]string{"app.kubernetes.io/name": "airflow", "app.kubernetes.io/component": role}

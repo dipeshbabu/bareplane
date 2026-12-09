@@ -104,7 +104,7 @@ def run_airflow_acceptance(kubectl, repository, work, ssh, names):
             print('Disposable Airflow DAG processor errors: ' + '\n'.join(line[:400] for line in log
                   if 'ERROR' in line or 'Error' in line or 'bundle' in line.lower() or 'bareplane_drill' in line)[-4000:], flush=True)
             print('Disposable Airflow DAG folder: ' + command('exec', 'deployment/bareplane-airflow-dag-processor', '-n', NAMESPACE, '--',
-                                                             'ls', '-la', '/opt/airflow/dags').decode(errors='replace'), flush=True)
+                                                             'ls', '-laL', '/opt/airflow/dag-source/..data').decode(errors='replace'), flush=True)
             raise
         cli('dags', 'unpause', 'bareplane_drill')
 

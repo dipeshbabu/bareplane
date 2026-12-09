@@ -44,7 +44,7 @@ spec:
             - name: AIRFLOW__CORE__LOAD_EXAMPLES
               value: "False"
             - name: AIRFLOW__CORE__DAGS_FOLDER
-              value: /opt/airflow/dags
+              value: /opt/airflow/dag-source/..data
             - name: AIRFLOW__CORE__AUTH_MANAGER
               value: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
             - name: AIRFLOW__CORE__EXECUTION_API_SERVER_URL
@@ -185,7 +185,7 @@ spec:
             - name: AIRFLOW__CORE__LOAD_EXAMPLES
               value: "False"
             - name: AIRFLOW__CORE__DAGS_FOLDER
-              value: /opt/airflow/dags
+              value: /opt/airflow/dag-source/..data
             - name: AIRFLOW__CORE__AUTH_MANAGER
               value: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
             - name: AIRFLOW__CORE__EXECUTION_API_SERVER_URL
@@ -237,7 +237,7 @@ spec:
               drop:
                 - ALL
           volumeMounts:
-            - mountPath: /opt/airflow/dags
+            - mountPath: /opt/airflow/dag-source
               name: dags
               readOnly: true
             - mountPath: /opt/airflow/logs
@@ -295,7 +295,7 @@ spec:
             - name: AIRFLOW__CORE__LOAD_EXAMPLES
               value: "False"
             - name: AIRFLOW__CORE__DAGS_FOLDER
-              value: /opt/airflow/dags
+              value: /opt/airflow/dag-source/..data
             - name: AIRFLOW__CORE__AUTH_MANAGER
               value: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
             - name: AIRFLOW__CORE__EXECUTION_API_SERVER_URL
@@ -337,7 +337,7 @@ spec:
               drop:
                 - ALL
           volumeMounts:
-            - mountPath: /opt/airflow/dags
+            - mountPath: /opt/airflow/dag-source
               name: dags
               readOnly: true
             - mountPath: /opt/airflow/logs
@@ -395,7 +395,7 @@ spec:
             - name: AIRFLOW__CORE__LOAD_EXAMPLES
               value: "False"
             - name: AIRFLOW__CORE__DAGS_FOLDER
-              value: /opt/airflow/dags
+              value: /opt/airflow/dag-source/..data
             - name: AIRFLOW__CORE__AUTH_MANAGER
               value: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
             - name: AIRFLOW__CORE__EXECUTION_API_SERVER_URL
@@ -437,7 +437,7 @@ spec:
               drop:
                 - ALL
           volumeMounts:
-            - mountPath: /opt/airflow/dags
+            - mountPath: /opt/airflow/dag-source
               name: dags
               readOnly: true
             - mountPath: /opt/airflow/logs
@@ -495,7 +495,7 @@ spec:
             - name: AIRFLOW__CORE__LOAD_EXAMPLES
               value: "False"
             - name: AIRFLOW__CORE__DAGS_FOLDER
-              value: /opt/airflow/dags
+              value: /opt/airflow/dag-source/..data
             - name: AIRFLOW__CORE__AUTH_MANAGER
               value: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
             - name: AIRFLOW__CORE__EXECUTION_API_SERVER_URL
@@ -537,7 +537,7 @@ spec:
               drop:
                 - ALL
           volumeMounts:
-            - mountPath: /opt/airflow/dags
+            - mountPath: /opt/airflow/dag-source
               name: dags
               readOnly: true
             - mountPath: /opt/airflow/logs
