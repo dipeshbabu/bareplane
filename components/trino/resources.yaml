@@ -159,11 +159,12 @@ spec:
             - containerPort: 8080
               name: http
           readinessProbe:
-            httpGet:
-              path: /v1/info
-              port: http
+            exec:
+              command:
+                - /usr/lib/trino/bin/health-check
             initialDelaySeconds: 10
-            periodSeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 5
           resources:
             limits:
               memory: 2Gi
@@ -261,11 +262,12 @@ spec:
             - containerPort: 8080
               name: http
           readinessProbe:
-            httpGet:
-              path: /v1/info
-              port: http
+            exec:
+              command:
+                - /usr/lib/trino/bin/health-check
             initialDelaySeconds: 10
-            periodSeconds: 10
+            periodSeconds: 5
+            timeoutSeconds: 5
           resources:
             limits:
               memory: 2Gi
