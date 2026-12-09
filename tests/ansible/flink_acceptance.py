@@ -54,6 +54,15 @@ def run_flink_acceptance(kubectl, repository, work):
             for pod in api('get', 'pods', '-n', NAMESPACE, '-o', 'json')['items'][:6]:
                 print('Disposable Flink pod: ' + json.dumps(dict(name=pod['metadata']['name'], phase=pod.get('status', {}).get('phase'),
                       waiting=[s.get('state', {}).get('waiting', {}).get('reason') for s in pod.get('status', {}).get('containerStatuses', [])])), flush=True)
+            try:
+                # Operator and JobManager lines about snapshots carry Flink's
+                # exception text and S3 paths, never the injected credentials.
+                for target in ['deployment/flink-kubernetes-operator', 'deployment/' + JOB]:
+                    log = command('logs', target, '-n', NAMESPACE, '--tail=2000', timeout=60).decode(errors='replace').splitlines()
+                    lines = [line[:400] for line in log if any(word in line.lower() for word in ['savepoint', 'snapshot', 'exception', 'caused by'])]
+                    print('Disposable Flink ' + target + ' snapshot lines:\n' + '\n'.join(lines[-25:]), flush=True)
+            except RuntimeError:
+                pass
 
         def running():
             status = deployment().get('status', {})
@@ -76,6 +85,8 @@ def run_flink_acceptance(kubectl, repository, work):
             def snapshot_path():
                 status = api('get', 'flinkstatesnapshot.flink.apache.org', 'drill-savepoint', '-n', NAMESPACE, '-o', 'json').get('status', {})
                 if status.get('state') == 'FAILED':
+                    # Flink exception text only; the snapshot holds no credentials.
+                    print('Disposable Flink savepoint error: ' + str(status.get('error'))[:1500], flush=True)
                     raise RuntimeError('The requested Flink savepoint failed')
                 return status.get('path') if status.get('state') == 'COMPLETED' else None
 
