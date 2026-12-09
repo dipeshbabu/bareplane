@@ -88,7 +88,7 @@ func renderTrino(cfg config.Config, files map[string][]byte) error {
 						"readinessProbe":  map[string]any{"httpGet": map[string]any{"path": "/v1/info", "port": "http"}, "initialDelaySeconds": 10, "periodSeconds": 10},
 						"livenessProbe":   map[string]any{"httpGet": map[string]any{"path": "/v1/info", "port": "http"}, "initialDelaySeconds": 60, "periodSeconds": 20, "failureThreshold": 6},
 						"securityContext": map[string]any{"allowPrivilegeEscalation": false, "capabilities": map[string]any{"drop": []string{"ALL"}}},
-						"resources":       map[string]any{"requests": map[string]string{"cpu": "250m", "memory": "1Gi"}, "limits": map[string]string{"memory": "2Gi"}},
+						"resources":       map[string]any{"requests": map[string]string{"cpu": "100m", "memory": "1Gi"}, "limits": map[string]string{"memory": "2Gi"}},
 					}},
 				},
 			},
