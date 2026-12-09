@@ -113,6 +113,7 @@ The `minimal` profile starts with Argo CD. Use [explicit component selections](d
 - [Spark](docs/spark.md) native submission into a restricted, quota-bound namespace
 - [Airflow](docs/airflow.md) workflows with Postgres-backed metadata and token-authenticated API
 - [Redis-compatible Valkey](docs/redis.md) with append-only persistence and tested recovery
+- [ClickHouse](docs/clickhouse.md) with native off-host backups and a tested restore
 
 Each integration has configuration and dependency requirements. The [`data` profile](docs/data-profile.md) composes Postgres, Kafka, Trino, Spark and Airflow and is verified together in CI. The AI/GPU profile remains unavailable until GPU passthrough to a model workload is verified.
 
