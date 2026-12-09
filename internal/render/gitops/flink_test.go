@@ -88,6 +88,9 @@ func TestFlinkOperatorIsTheReviewedRenderWithClusterStateDefaults(t *testing.T) 
 			t.Fatal("the Flink operator must not mount host paths")
 		}
 	}
+	if !strings.Contains(string(files["examples/gitops/flink-root/applications/flink.yaml"]), "argocd.argoproj.io/compare-options: ServerSideDiff=true") {
+		t.Fatal("the Flink Application must diff server-side so generated CRD defaults are not drift")
+	}
 	if !strings.Contains(string(files["components/flink/namespace.yaml"]), "pod-security.kubernetes.io/enforce: restricted") {
 		t.Fatal("flink namespace must enforce the restricted Pod Security level")
 	}
