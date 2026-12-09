@@ -70,6 +70,10 @@ func TestClickHouseBacksUpOffHostWithoutCredentialsInGitOrQueries(t *testing.T) 
 			t.Fatalf("clickhouse payload lacks %q", expected)
 		}
 	}
+	if !strings.Contains(string(files["examples/gitops/clickhouse-root/applications/clickhouse.yaml"]), "argocd.argoproj.io/compare-options: ServerSideDiff=true") ||
+		!strings.Contains(payload, "volumeMode: Filesystem") {
+		t.Fatal("clickhouse StatefulSet must state claim-template defaults and diff server-side")
+	}
 	if strings.Contains(payload, "\nkind: Secret") || strings.Contains(payload, "S3('") {
 		t.Fatal("clickhouse must not declare Secrets or put credentials into backup queries")
 	}

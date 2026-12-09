@@ -233,7 +233,9 @@ spec:
                 path: ca.crt
             secretName: clickhouse-backup-ca
   volumeClaimTemplates:
-    - metadata:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
         name: data
       spec:
         accessModes:
@@ -242,6 +244,7 @@ spec:
           requests:
             storage: 1Gi
         storageClassName: lab-dynamic-csi
+        volumeMode: Filesystem
 ---
 apiVersion: batch/v1
 kind: CronJob
