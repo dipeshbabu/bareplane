@@ -80,7 +80,7 @@ def run_flink_acceptance(kubectl, repository, work):
             snapshot = api('create', '-f', '-', '-o', 'json', data=dict(apiVersion='flink.apache.org/v1beta1', kind='FlinkStateSnapshot',
                 metadata=dict(name='drill-savepoint', namespace=NAMESPACE),
                 spec=dict(backoffLimit=1, jobReference=dict(kind='FlinkDeployment', name=JOB),
-                          savepoint=dict(alreadyExists=False, disposeOnDelete=False, formatType='CANONICAL'))))
+                          savepoint=dict(alreadyExists=False, disposeOnDelete=False, formatType='NATIVE'))))
 
             def snapshot_path():
                 status = api('get', 'flinkstatesnapshot.flink.apache.org', 'drill-savepoint', '-n', NAMESPACE, '-o', 'json').get('status', {})

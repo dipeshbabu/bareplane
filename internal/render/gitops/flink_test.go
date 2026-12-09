@@ -70,7 +70,7 @@ func TestFlinkOperatorIsTheReviewedRenderWithClusterStateDefaults(t *testing.T) 
 	operator := string(files["components/flink/operator.yaml"])
 	for _, expected := range []string{
 		"state.checkpoints.dir: s3://bareplane-ci/lab/flink/checkpoints", "state.savepoints.dir: s3://bareplane-ci/lab/flink/savepoints",
-		"s3.endpoint: https://192.0.2.1:9443", "s3.path.style.access: true", "fs.s3a.endpoint.region: us-east-1", "kubernetes.operator.watched.namespaces: data-flink",
+		"s3.endpoint: https://192.0.2.1:9443", "s3.path.style.access: true", "fs.s3a.endpoint.region: us-east-1", "kubernetes.operator.savepoint.format.type: NATIVE", "kubernetes.operator.watched.namespaces: data-flink",
 		"@sha256:ccdd39d45fc4ffa97de08075302973aa2016bc2f4c9e65ad0b764a12555a4dfe", "runAsNonRoot: true",
 	} {
 		if !strings.Contains(operator, expected) {

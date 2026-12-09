@@ -48,7 +48,10 @@ operator applies them to every job:
 - `state.checkpoints.dir` and `state.savepoints.dir` under
   `s3://<bucket>/<cluster>/flink/`;
 - the S3 endpoint, with path-style access;
-- checkpoints retained when a job is cancelled.
+- checkpoints retained when a job is cancelled;
+- `NATIVE` savepoints. Flink 2 state, such as the bundled example's, cannot
+  always be written in the canonical format yet, while native savepoints work
+  with every state backend and restore the same way.
 
 [`examples/flink-checkpointed-job.yaml`](../examples/flink-checkpointed-job.yaml)
 is a complete job. It adds what must stay per job:

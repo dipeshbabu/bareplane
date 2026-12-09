@@ -44,6 +44,9 @@ func renderFlinkDefaults(cfg config.Config, files map[string][]byte) error {
 		"fs.s3a.endpoint.region: us-east-1",
 		"s3.path.style.access: true",
 		"kubernetes.operator.savepoint.history.max.count: 5",
+		// Native savepoints work with every state backend and API, including
+		// Flink 2 state that cannot yet be written in the canonical format.
+		"kubernetes.operator.savepoint.format.type: NATIVE",
 	}, "\n") + "\n"
 	documents := strings.Split(string(payload), "\n---\n")
 	found := 0

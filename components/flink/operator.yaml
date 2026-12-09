@@ -23639,6 +23639,7 @@ data:
     fs.s3a.endpoint.region: us-east-1
     s3.path.style.access: true
     kubernetes.operator.savepoint.history.max.count: 5
+    kubernetes.operator.savepoint.format.type: NATIVE
   log4j-console.properties: |+
     ################################################################################
     #  Licensed to the Apache Software Foundation (ASF) under one
