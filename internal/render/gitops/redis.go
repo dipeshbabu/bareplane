@@ -95,8 +95,8 @@ func renderRedis(cfg config.Config, files map[string][]byte) error {
 					}},
 				},
 			},
-			"volumeClaimTemplates": []map[string]any{{"metadata": map[string]any{"name": "data"}, "spec": map[string]any{
-				"accessModes": []string{"ReadWriteOnce"}, "storageClassName": storage.ClassName,
+			"volumeClaimTemplates": []map[string]any{{"apiVersion": "v1", "kind": "PersistentVolumeClaim", "metadata": map[string]any{"name": "data"}, "spec": map[string]any{
+				"accessModes": []string{"ReadWriteOnce"}, "storageClassName": storage.ClassName, "volumeMode": "Filesystem",
 				"resources": map[string]any{"requests": map[string]string{"storage": fmt.Sprintf("%dGi", settings.StorageGiB)}}}}},
 		}},
 	}

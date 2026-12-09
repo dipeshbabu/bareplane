@@ -64,10 +64,14 @@ func TestRedisPersistsRetainsAndReferencesOnlySecretNames(t *testing.T) {
 		"secretName: valkey-auth", "key: auth.conf", "whenDeleted: Retain", "whenScaled: Retain", "storageClassName: lab-dynamic-csi",
 		"storage: 1Gi", "readOnlyRootFilesystem: true", "pod-security.kubernetes.io/enforce: restricted", "bareplane.io/redis-client: \"true\"",
 		"kind: NetworkPolicy", "maxmemory-policy noeviction",
+		"volumeMode: Filesystem",
 	} {
 		if !strings.Contains(payload, expected) {
 			t.Fatalf("redis payload lacks %q", expected)
 		}
+	}
+	if !strings.Contains(string(files["examples/gitops/redis-root/applications/redis.yaml"]), "argocd.argoproj.io/compare-options: ServerSideDiff=true") {
+		t.Fatal("redis Application must diff server-side so claim-template defaults are not drift")
 	}
 	if strings.Contains(payload, "requirepass") || strings.Contains(payload, "\nkind: Secret") {
 		t.Fatal("redis payload must not carry a password or declare Secrets")

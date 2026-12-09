@@ -167,7 +167,9 @@ spec:
         - emptyDir: {}
           name: tmp
   volumeClaimTemplates:
-    - metadata:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
         name: data
       spec:
         accessModes:
@@ -176,3 +178,4 @@ spec:
           requests:
             storage: 1Gi
         storageClassName: lab-dynamic-csi
+        volumeMode: Filesystem

@@ -248,6 +248,12 @@ func application(cfg config.Config, component, sourcePath, wave string, namespac
 		policy := result["spec"].(map[string]any)["syncPolicy"].(map[string]any)
 		policy["syncOptions"] = append(policy["syncOptions"].([]string), "RespectIgnoreDifferences=true")
 	}
+	if component == "redis" || component == "clickhouse" {
+		// The API server defaults StatefulSet claim templates (apiVersion,
+		// kind, volumeMode, status). Diff the server-side dry run so those
+		// defaults are not reported as drift.
+		result["metadata"].(map[string]any)["annotations"].(map[string]string)["argocd.argoproj.io/compare-options"] = "ServerSideDiff=true"
+	}
 	if component == "postgres" {
 		// CloudNativePG's mutating webhook defaults Cluster fields. Argo reads
 		// this compare option from the Application, and then diffs the
