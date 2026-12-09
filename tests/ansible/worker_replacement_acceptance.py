@@ -3,6 +3,7 @@
 The worker guest is genuinely rebuilt: its QEMU process stops, its disk is
 recreated from the pinned base image and it boots with a new SSH host key.
 """
+from guest_apt import GUEST_APT_PREPARE
 import json
 import re
 import subprocess
@@ -47,7 +48,7 @@ def rebuild_guest(run, work, name, index, address, image, public_key, known_host
             if time.monotonic() >= deadline:
                 raise RuntimeError('Rebuilt worker did not become SSH-ready') from None
             time.sleep(3)
-    ssh(name, 'apt-get update -qq && apt-get install -y -qq python3-apt sudo')
+    ssh(name, GUEST_APT_PREPARE)
     ssh(name, 'timedatectl set-ntp true')
     deadline = time.monotonic() + 120
     while ssh(name, 'timedatectl show -p NTPSynchronized --value', capture_output=True, text=True).stdout.strip() != 'yes':

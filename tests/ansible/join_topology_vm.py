@@ -4,6 +4,7 @@
 Never invokes roles against the runner or an operator's configured machines.
 Cloud-init host keys are generated here and pinned before the first SSH request.
 """
+from guest_apt import GUEST_APT_PREPARE
 import hashlib
 import json
 import os
@@ -45,6 +46,7 @@ from kubernetes_upgrade_acceptance import install_previous_kubectl, run_kubernet
 IMAGE_URL = 'https://cloud-images.ubuntu.com/noble/20260826/noble-server-cloudimg-amd64.img'
 IMAGE_SHA256 = 'd0fe84bb5f80853425fa6be28e2c106f30104c3cfe8611933f2e65c9b63f0e30'
 REPO = Path(__file__).resolve().parents[2]
+
 
 
 def run(args, **kwargs):
@@ -203,7 +205,9 @@ def main():
                         boot_diagnostics(work, name)
                         raise RuntimeError('Guest did not become SSH-ready: ' + name) from None
                     time.sleep(3)
-            ssh(name, 'apt-get update -qq && apt-get install -y -qq python3-apt sudo')
+            # Ubuntu mirrors briefly serve mismatched indexes while syncing;
+            # retry instead of failing the whole disposable run.
+            ssh(name, GUEST_APT_PREPARE)
             if apply_mode:
                 ssh(name, 'timedatectl set-ntp true')
                 deadline = time.monotonic() + 120
