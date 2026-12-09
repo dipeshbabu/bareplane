@@ -94,8 +94,12 @@ func TestTrinoWithoutWorkersSchedulesOnTheCoordinator(t *testing.T) {
 func TestTrinoRequiresPostgresAndBounds(t *testing.T) {
 	for _, mutate := range []func(*config.Config){
 		func(c *config.Config) { c.Spec.Postgres = nil },
-		func(c *config.Config) { c.Spec.Trino = &config.TrinoConfig{Workers: 9, PostgresCredentialsSecret: "trino-postgres"} },
-		func(c *config.Config) { c.Spec.Trino = &config.TrinoConfig{Workers: -1, PostgresCredentialsSecret: "trino-postgres"} },
+		func(c *config.Config) {
+			c.Spec.Trino = &config.TrinoConfig{Workers: 9, PostgresCredentialsSecret: "trino-postgres"}
+		},
+		func(c *config.Config) {
+			c.Spec.Trino = &config.TrinoConfig{Workers: -1, PostgresCredentialsSecret: "trino-postgres"}
+		},
 		func(c *config.Config) { c.Spec.Trino = &config.TrinoConfig{Workers: 1} },
 		func(c *config.Config) { c.Spec.Trino = nil; c.Spec.Components.Enabled = []string{"trino"} },
 	} {
