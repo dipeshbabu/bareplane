@@ -377,6 +377,28 @@ def main():
         for app in postgres_apps:
             validator.validate(app)
         applications += postgres_apps
+        kafka_root = root / 'kafka'
+        kafka_root.mkdir()
+        kafka_config = yaml.safe_load((Path(__file__).resolve().parents[2] / 'examples/kafka-fixture.yaml').read_bytes())
+        kafka_config['metadata']['name'] = 'false'
+        kafka_path = kafka_root / 'bareplane.yaml'
+        kafka_path.write_text(yaml.safe_dump(kafka_config), encoding='utf-8')
+        run([bareplane, 'gitops', 'render', str(kafka_path)])
+        kafka_export = kafka_root / 'gitops'
+        kafka_docs = list(yaml.safe_load_all(run([kubectl, 'kustomize', str(kafka_export / 'components/kafka')])))
+        for definition in kafka_docs:
+            if definition['kind'] == 'CustomResourceDefinition':
+                for version in definition['spec']['versions']:
+                    custom_validators[definition['spec']['group'] + '/' + version['name'], definition['spec']['names']['kind']] = \
+                        jsonschema.Draft4Validator(strict_schema(copy.deepcopy(version['schema']['openAPIV3Schema'])))
+        kafka_custom = [obj for obj in kafka_docs if obj['apiVersion'].startswith('kafka.strimzi.io/')]
+        assert {obj['kind'] for obj in kafka_custom} == {'Kafka', 'KafkaNodePool'}
+        custom_resources += kafka_custom
+        documents += [obj for obj in kafka_docs if not obj['apiVersion'].startswith('kafka.strimzi.io/')]
+        kafka_apps = list(yaml.safe_load_all(run([kubectl, 'kustomize', str(kafka_export / kafka_config['spec']['gitops']['rootPath'])])))
+        for app in kafka_apps:
+            validator.validate(app)
+        applications += kafka_apps
         for kind in ['SecretStore', 'ExternalSecret']:
             script = vault_configmap['data']['resource.customizations.health.external-secrets.io_' + kind]
             for status, expected in [('True', 'Healthy'), ('False', 'Degraded'), ('Unknown', 'Progressing')]:

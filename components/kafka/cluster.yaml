@@ -1,0 +1,83 @@
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaNodePool
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    bareplane.io/cluster: lab
+    bareplane.io/component: kafka
+  labels:
+    strimzi.io/cluster: bareplane-kafka
+  name: combined
+  namespace: data-kafka
+spec:
+  replicas: 1
+  resources:
+    limits:
+      memory: 2Gi
+    requests:
+      cpu: 200m
+      memory: 1Gi
+  roles:
+    - controller
+    - broker
+  storage:
+    type: jbod
+    volumes:
+      - class: lab-dynamic-csi
+        deleteClaim: false
+        id: 0
+        kraftMetadata: shared
+        size: 1Gi
+        type: persistent-claim
+  template:
+    pod:
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+---
+apiVersion: kafka.strimzi.io/v1
+kind: Kafka
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    bareplane.io/cluster: lab
+    bareplane.io/component: kafka
+  name: bareplane-kafka
+  namespace: data-kafka
+spec:
+  entityOperator:
+    template:
+      pod:
+        tolerations:
+          - effect: NoSchedule
+            key: node-role.kubernetes.io/control-plane
+            operator: Exists
+    topicOperator:
+      resources:
+        limits:
+          memory: 512Mi
+        requests:
+          cpu: 50m
+          memory: 256Mi
+    userOperator:
+      resources:
+        limits:
+          memory: 512Mi
+        requests:
+          cpu: 50m
+          memory: 256Mi
+  kafka:
+    config:
+      auto.create.topics.enable: false
+      default.replication.factor: 1
+      min.insync.replicas: 1
+      offsets.topic.replication.factor: 1
+      transaction.state.log.min.isr: 1
+      transaction.state.log.replication.factor: 1
+    listeners:
+      - name: tls
+        port: 9093
+        tls: true
+        type: internal
+    version: 4.3.2

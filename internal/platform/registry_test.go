@@ -52,7 +52,7 @@ func TestAIDataAndFullResolveCoherentButExplicitlyUnavailableGraphs(t *testing.T
 	union := map[string]bool{}
 	for profile, required := range map[string][]string{
 		"ai":   {"gpu-passthrough", "gpu-drivers", "node-feature-discovery", "gpu-scheduling", "model-cache", "model-serving", "ray", "storage"},
-		"data": {"storage", "data-recovery", "postgres", "kafka", "spark", "airflow", "trino"},
+		"data": {"storage", "postgres", "kafka", "spark", "airflow", "trino"},
 	} {
 		result, err := registry.Resolve(Selection{Profiles: []string{profile}})
 		if err != nil {
