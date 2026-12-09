@@ -481,6 +481,28 @@ def main():
         for app in clickhouse_apps:
             validator.validate(app)
         applications += clickhouse_apps
+        flink_root = root / 'flink'
+        flink_root.mkdir()
+        flink_config = yaml.safe_load((Path(__file__).resolve().parents[2] / 'examples/flink-fixture.yaml').read_bytes())
+        flink_config['metadata']['name'] = 'false'
+        flink_path = flink_root / 'bareplane.yaml'
+        flink_path.write_text(yaml.safe_dump(flink_config), encoding='utf-8')
+        run([bareplane, 'gitops', 'render', str(flink_path)])
+        flink_export = flink_root / 'gitops'
+        flink_docs = list(yaml.safe_load_all(run([kubectl, 'kustomize', str(flink_export / 'components/flink')])))
+        for definition in flink_docs:
+            if definition['kind'] == 'CustomResourceDefinition':
+                for version in definition['spec']['versions']:
+                    # Flink's CRD schemas omit the standard top-level fields.
+                    schema = copy.deepcopy(version['schema']['openAPIV3Schema'])
+                    schema.setdefault('properties', {}).update(apiVersion={'type': 'string'}, kind={'type': 'string'}, metadata={'type': 'object'})
+                    custom_validators[definition['spec']['group'] + '/' + version['name'], definition['spec']['names']['kind']] =                         jsonschema.Draft4Validator(strict_schema(schema))
+        custom_resources.append(yaml.safe_load((Path(__file__).resolve().parents[2] / 'examples/flink-checkpointed-job.yaml').read_bytes()))
+        documents += flink_docs
+        flink_apps = list(yaml.safe_load_all(run([kubectl, 'kustomize', str(flink_export / flink_config['spec']['gitops']['rootPath'])])))
+        for app in flink_apps:
+            validator.validate(app)
+        applications += flink_apps
         for kind in ['SecretStore', 'ExternalSecret']:
             script = vault_configmap['data']['resource.customizations.health.external-secrets.io_' + kind]
             for status, expected in [('True', 'Healthy'), ('False', 'Degraded'), ('Unknown', 'Progressing')]:

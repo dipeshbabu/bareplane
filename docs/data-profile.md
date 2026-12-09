@@ -14,8 +14,8 @@ The profile also pulls in `storage` (the `existing-class` contract) and
 `cert-manager`, which the Barman Cloud Plugin uses.
 
 Optional data services are not part of the profile. [Redis-compatible
-Valkey](redis.md) and [ClickHouse](clickhouse.md) are implemented; Flink and
-Superset stay unavailable until each is implemented with its own storage and recovery story.
+Valkey](redis.md) and [ClickHouse](clickhouse.md) and [Flink](flink.md) are implemented; Superset
+stays unavailable until each is implemented with its own storage and recovery story.
 
 ## Configuration
 

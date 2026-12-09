@@ -1,0 +1,99 @@
+# A Flink job that checkpoints to the Bareplane off-host bucket. The operator
+# supplies state.checkpoints.dir, state.savepoints.dir and the S3 endpoint as
+# cluster defaults; this file adds only the credentials, the private-CA trust
+# and the job. CI applies this exact file in the disposable Flink drill.
+apiVersion: flink.apache.org/v1beta1
+kind: FlinkDeployment
+metadata:
+  name: bareplane-flink-drill
+  namespace: data-flink
+spec:
+  image: flink:2.2.1-java21@sha256:82ca091daa29a61c790a5eeb657c10fc8cc068952b714909dd19e79a4e809584
+  flinkVersion: v2_2
+  serviceAccount: flink
+  flinkConfiguration:
+    taskmanager.numberOfTaskSlots: "1"
+    execution.checkpointing.interval: 10s
+    execution.checkpointing.mode: EXACTLY_ONCE
+    # Trust the bucket's private CA through a truststore built at start.
+    env.java.opts.all: -Djavax.net.ssl.trustStore=/opt/flink/truststore/cacerts -Djavax.net.ssl.trustStorePassword=changeit
+  podTemplate:
+    spec:
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 9999
+        runAsGroup: 9999
+        fsGroup: 9999
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      volumes:
+        - name: truststore
+          emptyDir: {}
+        - name: checkpoint-ca
+          secret:
+            secretName: flink-checkpoints-ca
+      initContainers:
+        - name: truststore
+          image: flink:2.2.1-java21@sha256:82ca091daa29a61c790a5eeb657c10fc8cc068952b714909dd19e79a4e809584
+          command:
+            - /bin/sh
+            - -c
+            - cp "$JAVA_HOME/lib/security/cacerts" /opt/flink/truststore/cacerts &&
+              keytool -importcert -noprompt -storepass changeit -alias bareplane-checkpoints
+              -keystore /opt/flink/truststore/cacerts -file /opt/flink/checkpoint-ca/ca.crt
+          volumeMounts:
+            - name: truststore
+              mountPath: /opt/flink/truststore
+            - name: checkpoint-ca
+              mountPath: /opt/flink/checkpoint-ca
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 10m
+              memory: 64Mi
+            limits:
+              memory: 256Mi
+      containers:
+        - name: flink-main-container
+          env:
+            - name: ENABLE_BUILT_IN_PLUGINS
+              value: flink-s3-fs-hadoop-2.2.1.jar
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: flink-checkpoints-s3
+                  key: ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: flink-checkpoints-s3
+                  key: ACCESS_SECRET_KEY
+          volumeMounts:
+            - name: truststore
+              mountPath: /opt/flink/truststore
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+  jobManager:
+    resource:
+      memory: 1024m
+      cpu: 0.25
+  taskManager:
+    resource:
+      memory: 1024m
+      cpu: 0.25
+  job:
+    jarURI: local:///opt/flink/examples/streaming/StateMachineExample.jar
+    parallelism: 1
+    upgradeMode: savepoint
+    state: running
