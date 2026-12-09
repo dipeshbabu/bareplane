@@ -23636,7 +23636,7 @@ data:
     state.savepoints.dir: s3://bareplane-ci/lab/flink/savepoints
     execution.checkpointing.externalized-checkpoint-retention: RETAIN_ON_CANCELLATION
     s3.endpoint: https://192.0.2.1:9443
-    s3.endpoint.region: us-east-1
+    fs.s3a.endpoint.region: us-east-1
     s3.path.style.access: true
     kubernetes.operator.savepoint.history.max.count: 5
   log4j-console.properties: |+

@@ -41,7 +41,7 @@ func renderFlinkDefaults(cfg config.Config, files map[string][]byte) error {
 		"state.savepoints.dir: " + state + "/savepoints",
 		"execution.checkpointing.externalized-checkpoint-retention: RETAIN_ON_CANCELLATION",
 		"s3.endpoint: " + strings.TrimSuffix(settings.Checkpoints.EndpointURL, "/"),
-		"s3.endpoint.region: us-east-1",
+		"fs.s3a.endpoint.region: us-east-1",
 		"s3.path.style.access: true",
 		"kubernetes.operator.savepoint.history.max.count: 5",
 	}, "\n") + "\n"
