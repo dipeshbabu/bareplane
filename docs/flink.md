@@ -78,7 +78,7 @@ The `Flink savepoint VM` CI job runs on a disposable cluster:
 2. Applies the documented job unchanged.
 3. Waits until a completed checkpoint is in a private-CA TLS object store.
 4. Requests a savepoint and checks that it lands in the bucket.
-5. Suspends the job, which tears down the JobManager onto a final savepoint.
-6. Resumes the job and checks that a new JobManager restored it from that
-   savepoint.
+5. Suspends the job, which stops it onto a final savepoint in the bucket.
+6. Resumes the job and checks that it runs as a new job on a new JobManager
+   that logged restoring from exactly that savepoint.
 7. Confirms that an unchanged refresh keeps the operator's identity.
