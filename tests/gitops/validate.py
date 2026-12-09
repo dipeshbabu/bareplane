@@ -413,6 +413,20 @@ def main():
         for app in trino_apps:
             validator.validate(app)
         applications += trino_apps
+        spark_root = root / 'spark'
+        spark_root.mkdir()
+        spark_config = yaml.safe_load((Path(__file__).resolve().parents[2] / 'examples/spark-fixture.yaml').read_bytes())
+        spark_config['metadata']['name'] = 'false'
+        spark_path = spark_root / 'bareplane.yaml'
+        spark_path.write_text(yaml.safe_dump(spark_config), encoding='utf-8')
+        run([bareplane, 'gitops', 'render', str(spark_path)])
+        spark_export = spark_root / 'gitops'
+        documents += list(yaml.safe_load_all(run([kubectl, 'kustomize', str(spark_export / 'components/spark')])))
+        documents.append(yaml.safe_load((Path(__file__).resolve().parents[2] / 'examples/spark-pi-job.yaml').read_bytes()))
+        spark_apps = list(yaml.safe_load_all(run([kubectl, 'kustomize', str(spark_export / spark_config['spec']['gitops']['rootPath'])])))
+        for app in spark_apps:
+            validator.validate(app)
+        applications += spark_apps
         for kind in ['SecretStore', 'ExternalSecret']:
             script = vault_configmap['data']['resource.customizations.health.external-secrets.io_' + kind]
             for status, expected in [('True', 'Healthy'), ('False', 'Degraded'), ('Unknown', 'Progressing')]:

@@ -37,6 +37,9 @@ func (c Config) PlatformSelection() platform.Selection {
 	if c.Spec.Trino != nil {
 		selection.Enabled = append(selection.Enabled, "trino")
 	}
+	if c.Spec.Spark != nil {
+		selection.Enabled = append(selection.Enabled, "spark")
+	}
 	if c.Spec.Features.Observability || c.Spec.Observability != nil {
 		selection.Enabled = append(selection.Enabled, "observability")
 	}
