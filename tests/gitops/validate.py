@@ -467,6 +467,20 @@ def main():
         for app in redis_apps:
             validator.validate(app)
         applications += redis_apps
+        clickhouse_root = root / 'clickhouse'
+        clickhouse_root.mkdir()
+        clickhouse_config = yaml.safe_load((Path(__file__).resolve().parents[2] / 'examples/clickhouse-fixture.yaml').read_bytes())
+        clickhouse_config['metadata']['name'] = 'false'
+        clickhouse_config['spec']['clickhouse']['authSecret'] = '123'
+        clickhouse_path = clickhouse_root / 'bareplane.yaml'
+        clickhouse_path.write_text(yaml.safe_dump(clickhouse_config), encoding='utf-8')
+        run([bareplane, 'gitops', 'render', str(clickhouse_path)])
+        clickhouse_export = clickhouse_root / 'gitops'
+        documents += list(yaml.safe_load_all(run([kubectl, 'kustomize', str(clickhouse_export / 'components/clickhouse')])))
+        clickhouse_apps = list(yaml.safe_load_all(run([kubectl, 'kustomize', str(clickhouse_export / clickhouse_config['spec']['gitops']['rootPath'])])))
+        for app in clickhouse_apps:
+            validator.validate(app)
+        applications += clickhouse_apps
         for kind in ['SecretStore', 'ExternalSecret']:
             script = vault_configmap['data']['resource.customizations.health.external-secrets.io_' + kind]
             for status, expected in [('True', 'Healthy'), ('False', 'Degraded'), ('Unknown', 'Progressing')]:

@@ -1,0 +1,323 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+    bareplane.io/cluster: lab
+    bareplane.io/component: clickhouse
+  labels:
+    bareplane.io/clickhouse-client: "true"
+    pod-security.kubernetes.io/enforce: restricted
+  name: data-clickhouse
+---
+apiVersion: v1
+data:
+  backup.sh: |
+    set -eu
+    stamp=$(date -u +%Y%m%dT%H%M%SZ)
+    exec clickhouse-client --host bareplane-clickhouse --query "BACKUP ALL EXCEPT DATABASES system, INFORMATION_SCHEMA, information_schema TO Disk('backups_s3', 'daily/$stamp')"
+  server.xml: |
+    <clickhouse>
+      <listen_host>0.0.0.0</listen_host>
+      <logger>
+        <console>1</console>
+        <level>information</level>
+      </logger>
+      <storage_configuration>
+        <disks>
+          <backups_s3>
+            <type>s3_plain</type>
+            <endpoint>https://192.0.2.1:9443/bareplane-ci/lab/clickhouse/</endpoint>
+            <access_key_id from_env="BACKUP_ACCESS_KEY_ID"/>
+            <secret_access_key from_env="BACKUP_SECRET_ACCESS_KEY"/>
+          </backups_s3>
+        </disks>
+      </storage_configuration>
+      <backups>
+        <allowed_disk>backups_s3</allowed_disk>
+      </backups>
+      <openSSL>
+        <client>
+          <loadDefaultCAFile>true</loadDefaultCAFile>
+          <caConfig>/etc/clickhouse-server/backup-ca/ca.crt</caConfig>
+          <verificationMode>strict</verificationMode>
+        </client>
+      </openSSL>
+    </clickhouse>
+  users.xml: |
+    <clickhouse>
+      <users>
+        <default>
+          <password from_env="BAREPLANE_CLICKHOUSE_PASSWORD"/>
+          <networks>
+            <ip>::/0</ip>
+          </networks>
+          <access_management>1</access_management>
+        </default>
+      </users>
+    </clickhouse>
+kind: ConfigMap
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+    bareplane.io/cluster: lab
+    bareplane.io/component: clickhouse
+  name: bareplane-clickhouse
+  namespace: data-clickhouse
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+    bareplane.io/cluster: lab
+    bareplane.io/component: clickhouse
+  name: bareplane-clickhouse
+  namespace: data-clickhouse
+spec:
+  ports:
+    - name: http
+      port: 8123
+      targetPort: http
+    - name: native
+      port: 9000
+      targetPort: native
+  selector:
+    app.kubernetes.io/name: clickhouse
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+    bareplane.io/cluster: lab
+    bareplane.io/component: clickhouse
+  name: clickhouse-clients
+  namespace: data-clickhouse
+spec:
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              bareplane.io/clickhouse-client: "true"
+      ports:
+        - port: 8123
+          protocol: TCP
+        - port: 9000
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: clickhouse
+  policyTypes:
+    - Ingress
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    bareplane.io/cluster: lab
+    bareplane.io/component: clickhouse
+  name: bareplane-clickhouse
+  namespace: data-clickhouse
+spec:
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: clickhouse
+  serviceName: bareplane-clickhouse
+  template:
+    metadata:
+      annotations:
+        bareplane.io/configuration: 3d52a414c7c74928e4379fb5bd3a3bd73a75f78ca9b762dcf3614e7f8fed080f
+      labels:
+        app.kubernetes.io/name: clickhouse
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - command:
+            - /usr/bin/clickhouse-server
+            - --config-file=/etc/clickhouse-server/config.xml
+          env:
+            - name: BAREPLANE_CLICKHOUSE_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: clickhouse-auth
+            - name: BACKUP_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  key: ACCESS_KEY_ID
+                  name: clickhouse-backup-s3
+            - name: BACKUP_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: ACCESS_SECRET_KEY
+                  name: clickhouse-backup-s3
+          image: clickhouse/clickhouse-server:26.8.59.11@sha256:f6360d71faa7a8c738407bc8af6451314ad4768d691624e74371d3de017ec5a6
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            initialDelaySeconds: 30
+            periodSeconds: 10
+          name: clickhouse
+          ports:
+            - containerPort: 8123
+              name: http
+            - containerPort: 9000
+              name: native
+          readinessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 5
+          resources:
+            limits:
+              memory: 2Gi
+            requests:
+              cpu: 100m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /var/lib/clickhouse
+              name: data
+            - mountPath: /etc/clickhouse-server/config.d/bareplane.xml
+              name: configuration
+              readOnly: true
+              subPath: server.xml
+            - mountPath: /etc/clickhouse-server/users.d/bareplane.xml
+              name: configuration
+              readOnly: true
+              subPath: users.xml
+            - mountPath: /var/log/clickhouse-server
+              name: logs
+            - mountPath: /tmp
+              name: tmp
+            - mountPath: /etc/clickhouse-server/backup-ca
+              name: backup-ca
+              readOnly: true
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 101
+        runAsGroup: 101
+        runAsNonRoot: true
+        runAsUser: 101
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+      volumes:
+        - configMap:
+            name: bareplane-clickhouse
+          name: configuration
+        - emptyDir: {}
+          name: logs
+        - emptyDir: {}
+          name: tmp
+        - name: backup-ca
+          secret:
+            items:
+              - key: ca.crt
+                path: ca.crt
+            secretName: clickhouse-backup-ca
+  volumeClaimTemplates:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 1Gi
+        storageClassName: lab-dynamic-csi
+        volumeMode: Filesystem
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "1"
+    bareplane.io/cluster: lab
+    bareplane.io/component: clickhouse
+  name: bareplane-clickhouse-backup
+  namespace: data-clickhouse
+spec:
+  concurrencyPolicy: Forbid
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      activeDeadlineSeconds: 3600
+      backoffLimit: 1
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: clickhouse-backup
+        spec:
+          automountServiceAccountToken: false
+          containers:
+            - command:
+                - /bin/sh
+                - /etc/bareplane/backup.sh
+              env:
+                - name: CLICKHOUSE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      key: password
+                      name: clickhouse-auth
+              image: clickhouse/clickhouse-server:26.8.59.11@sha256:f6360d71faa7a8c738407bc8af6451314ad4768d691624e74371d3de017ec5a6
+              name: backup
+              resources:
+                limits:
+                  memory: 256Mi
+                requests:
+                  cpu: 10m
+                  memory: 64Mi
+              securityContext:
+                allowPrivilegeEscalation: false
+                capabilities:
+                  drop:
+                    - ALL
+                readOnlyRootFilesystem: true
+              volumeMounts:
+                - mountPath: /etc/bareplane/backup.sh
+                  name: configuration
+                  readOnly: true
+                  subPath: backup.sh
+                - mountPath: /tmp
+                  name: tmp
+          enableServiceLinks: false
+          restartPolicy: Never
+          securityContext:
+            fsGroup: 101
+            runAsGroup: 101
+            runAsNonRoot: true
+            runAsUser: 101
+            seccompProfile:
+              type: RuntimeDefault
+          tolerations:
+            - effect: NoSchedule
+              key: node-role.kubernetes.io/control-plane
+              operator: Exists
+          volumes:
+            - configMap:
+                name: bareplane-clickhouse
+              name: configuration
+            - emptyDir: {}
+              name: tmp
+  schedule: 0 2 * * *
+  successfulJobsHistoryLimit: 3
+  timeZone: Etc/UTC

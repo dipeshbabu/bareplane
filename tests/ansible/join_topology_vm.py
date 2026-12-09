@@ -32,6 +32,7 @@ from spark_acceptance import run_spark_acceptance
 from airflow_acceptance import run_airflow_acceptance
 from data_profile_acceptance import run_data_profile_acceptance
 from redis_acceptance import run_redis_acceptance
+from clickhouse_acceptance import run_clickhouse_acceptance
 from argo_receipt import verify_installation_rerun
 from gitops_retry import run_handoff_with_branch_retry
 from vm_resources import failure_diagnostics, host_counters
@@ -113,9 +114,10 @@ def main():
     airflow_mode = os.environ.get('BAREPLANE_TEST_AIRFLOW') == '1'
     data_profile_mode = os.environ.get('BAREPLANE_TEST_DATA_PROFILE') == '1'
     redis_mode = os.environ.get('BAREPLANE_TEST_REDIS') == '1'
+    clickhouse_mode = os.environ.get('BAREPLANE_TEST_CLICKHOUSE') == '1'
     core_mode = os.environ.get('BAREPLANE_TEST_CORE_PROFILE') == '1'
     cert_manager_mode = os.environ.get('BAREPLANE_TEST_CERT_MANAGER') == '1' or metrics_mode
-    handoff_mode = os.environ.get('BAREPLANE_TEST_GITOPS_HANDOFF') == '1' or cert_manager_mode or dns_mode or sops_mode or vault_mode or observability_mode or storage_mode or core_mode or existing_storage_mode or node_feature_mode or postgres_mode or kafka_mode or trino_mode or spark_mode or airflow_mode or data_profile_mode or redis_mode
+    handoff_mode = os.environ.get('BAREPLANE_TEST_GITOPS_HANDOFF') == '1' or cert_manager_mode or dns_mode or sops_mode or vault_mode or observability_mode or storage_mode or core_mode or existing_storage_mode or node_feature_mode or postgres_mode or kafka_mode or trino_mode or spark_mode or airflow_mode or data_profile_mode or redis_mode or clickhouse_mode
     argocd_mode = os.environ.get('BAREPLANE_TEST_ARGOCD_INSTALL') == '1' or handoff_mode
     single_mode = recovery_mode or argocd_mode
     guests = []
@@ -465,6 +467,8 @@ def main():
                             run_data_profile_acceptance(kubectl, REPO, work, ssh, names)
                         if redis_mode:
                             run_redis_acceptance(kubectl, REPO, ssh, names)
+                        if clickhouse_mode:
+                            run_clickhouse_acceptance(kubectl, REPO, work, ssh, names)
                         if core_mode:
                             run_core_acceptance(kubectl, REPO, work, ssh, names, receipt)
                 if recovery_mode:

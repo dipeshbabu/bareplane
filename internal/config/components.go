@@ -46,6 +46,9 @@ func (c Config) PlatformSelection() platform.Selection {
 	if c.Spec.Redis != nil {
 		selection.Enabled = append(selection.Enabled, "redis")
 	}
+	if c.Spec.ClickHouse != nil {
+		selection.Enabled = append(selection.Enabled, "clickhouse")
+	}
 	if c.Spec.Features.Observability || c.Spec.Observability != nil {
 		selection.Enabled = append(selection.Enabled, "observability")
 	}
