@@ -70,6 +70,7 @@ def import_built_image(repository, ssh, names):
 
 def run_superset_acceptance(kubectl, repository, work, ssh, names):
     digest = import_built_image(repository, ssh, names)
+    print('Disposable Superset image imported: ' + LOCAL_IMAGE + ' ' + digest, flush=True)
     with bareplane_postgres(kubectl, repository, work, ssh, names, 'superset-pg') as (postgres, primary):
         command, api = postgres.command, postgres.api
         psql(postgres, primary, 'CREATE DATABASE superset OWNER app')
@@ -92,10 +93,11 @@ def run_superset_acceptance(kubectl, repository, work, ssh, names):
         superset = ComponentAcceptance(kubectl, repository, 'superset')
         rendered = next(obj for obj in yaml.safe_load_all((repository / 'components/superset/resources.yaml').read_bytes()) if obj['kind'] == 'Deployment')
         placeholder = rendered['spec']['template']['spec']['containers'][0]['image'].split('@', 1)[0]
-        # Swap the fixture's placeholder for the CI-built image by digest; a
-        # real installation pins its own pushed build in spec.superset.image.
+        # Swap the fixture's placeholder for the CI-built image. The runtime
+        # does not resolve a locally imported image by digest, so the test uses
+        # its imported tag; a real installation pins its pushed build's digest.
         source = copy.deepcopy(superset.app['spec']['source'])
-        source['kustomize'] = dict(images=[placeholder.rsplit(':', 1)[0] + '=bareplane.local/superset@' + digest])
+        source['kustomize'] = dict(images=[placeholder.rsplit(':', 1)[0] + '=' + LOCAL_IMAGE])
         superset.app['spec']['source'] = source
         superset.api('create', '-f', '-', '-o', 'json', data=superset.app)
         superset.wait_application()
@@ -105,7 +107,7 @@ def run_superset_acceptance(kubectl, repository, work, ssh, names):
                 spec=dict(restartPolicy='Never', automountServiceAccountToken=False,
                           securityContext=dict(runAsNonRoot=True, runAsUser=1000, seccompProfile=dict(type='RuntimeDefault')),
                           tolerations=[dict(key='node-role.kubernetes.io/control-plane', operator='Exists', effect='NoSchedule')],
-                          containers=[dict(name='client', image='bareplane.local/superset@' + digest, imagePullPolicy='IfNotPresent',
+                          containers=[dict(name='client', image=LOCAL_IMAGE, imagePullPolicy='IfNotPresent',
                                            command=['/app/.venv/bin/python', '-c', CLIENT],
                                            env=[dict(name='ADMIN_USERNAME', value='bareplane-admin'), dict(name='ADMIN_PASSWORD', value=admin)],
                                            securityContext=dict(allowPrivilegeEscalation=False, capabilities=dict(drop=['ALL'])),
