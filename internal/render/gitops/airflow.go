@@ -66,7 +66,7 @@ func renderAirflow(cfg config.Config, files map[string][]byte) error {
 		labels := map[string]string{"app.kubernetes.io/name": "airflow", "app.kubernetes.io/component": role}
 		container := map[string]any{"name": role, "image": AirflowImage, "imagePullPolicy": "IfNotPresent", "args": args, "env": environment,
 			"volumeMounts": mounts, "securityContext": containerSecurity,
-			"resources": map[string]any{"requests": map[string]string{"cpu": "100m", "memory": "384Mi"}, "limits": map[string]string{"memory": memory}}}
+			"resources": map[string]any{"requests": map[string]string{"cpu": "50m", "memory": "384Mi"}, "limits": map[string]string{"memory": memory}}}
 		if probe != nil {
 			container["ports"] = []map[string]any{{"name": "http", "containerPort": 8080}}
 			container["readinessProbe"] = probe
@@ -104,7 +104,7 @@ func renderAirflow(cfg config.Config, files map[string][]byte) error {
 					"name": "migrate", "image": AirflowImage, "args": []string{"bash", "-c", migrate},
 					"env":             append(append([]map[string]any{}, environment...), secret("ADMIN_USERNAME", "admin-username"), secret("ADMIN_PASSWORD", "admin-password")),
 					"securityContext": containerSecurity,
-					"resources":       map[string]any{"requests": map[string]string{"cpu": "100m", "memory": "384Mi"}, "limits": map[string]string{"memory": "1Gi"}},
+					"resources":       map[string]any{"requests": map[string]string{"cpu": "50m", "memory": "384Mi"}, "limits": map[string]string{"memory": "1Gi"}},
 				}}}}}},
 		{"apiVersion": "v1", "kind": "Service", "metadata": metadata(AirflowAPI, "-20", true), "spec": map[string]any{
 			"selector": map[string]string{"app.kubernetes.io/name": "airflow", "app.kubernetes.io/component": "api-server"},

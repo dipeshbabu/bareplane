@@ -128,13 +128,20 @@ def run_airflow_acceptance(kubectl, repository, work, ssh, names):
                           containers=[dict(name='client', image=image, command=['python3', '-c', CLIENT],
                                            env=[dict(name='ADMIN_USERNAME', value='bareplane-admin'), dict(name='ADMIN_PASSWORD', value=admin)],
                                            securityContext=dict(allowPrivilegeEscalation=False, capabilities=dict(drop=['ALL'])),
-                                           resources=dict(requests=dict(cpu='50m', memory='128Mi'), limits=dict(memory='256Mi')))])))
+                                           resources=dict(requests=dict(cpu='10m', memory='128Mi'), limits=dict(memory='256Mi')))])))
 
             def finished():
                 phase = api('get', 'pod', name, '-n', namespace, '-o', 'json').get('status', {}).get('phase')
                 return phase if phase in {'Succeeded', 'Failed'} else None
 
-            phase = wait_for(finished, 'Airflow API client did not finish', timeout=300)
+            try:
+                phase = wait_for(finished, 'Airflow API client did not finish', timeout=300)
+            except RuntimeError:
+                status = api('get', 'pod', name, '-n', namespace, '-o', 'json').get('status', {})
+                print('Disposable Airflow client status: ' + json.dumps(dict(phase=status.get('phase'), conditions=[
+                    {key: condition.get(key) for key in ['type', 'status', 'reason']} for condition in status.get('conditions', [])],
+                    containers=[item.get('state') for item in status.get('containerStatuses', [])])), flush=True)
+                raise
             output = command('logs', name, '-n', namespace, '--tail=5').decode(errors='replace').strip().splitlines()
             command('delete', '--raw=/api/v1/namespaces/' + namespace + '/pods/' + name, '-f', '-',
                     data=dict(apiVersion='v1', kind='DeleteOptions', preconditions=dict(uid=pod['metadata']['uid'])))

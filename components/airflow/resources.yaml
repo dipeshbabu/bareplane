@@ -87,7 +87,7 @@ spec:
             limits:
               memory: 1Gi
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 384Mi
           securityContext:
             allowPrivilegeEscalation: false
@@ -229,7 +229,7 @@ spec:
             limits:
               memory: 1Gi
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 384Mi
           securityContext:
             allowPrivilegeEscalation: false
@@ -329,7 +329,7 @@ spec:
             limits:
               memory: 1536Mi
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 384Mi
           securityContext:
             allowPrivilegeEscalation: false
@@ -429,7 +429,7 @@ spec:
             limits:
               memory: 1Gi
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 384Mi
           securityContext:
             allowPrivilegeEscalation: false
@@ -529,7 +529,7 @@ spec:
             limits:
               memory: 768Mi
             requests:
-              cpu: 100m
+              cpu: 50m
               memory: 384Mi
           securityContext:
             allowPrivilegeEscalation: false
