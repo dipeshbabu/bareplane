@@ -61,7 +61,7 @@ func TestKafkaPayloadIsPinnedRetainedAndTLSOnly(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if got := fmt.Sprintf("%x", sha256.Sum256(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))); got != "6bc914c2819a05b4c27a04d23d8d3817fc5b42aff25070799be524d8ee137918" {
+	if got := fmt.Sprintf("%x", sha256.Sum256(bytes.ReplaceAll(data, []byte("\r\n"), []byte("\n")))); got != "1d5625a19e4170367227ac6466cdfbf904d32807f0d3bc7de8b119471fa39732" {
 		t.Fatalf("kafka operator payload is not the reviewed curation: %s", got)
 	}
 	files, err := Render(kafkaFixture(t))
@@ -87,8 +87,15 @@ func TestKafkaPayloadIsPinnedRetainedAndTLSOnly(t *testing.T) {
 		}
 	}
 	operator := string(files["components/kafka/operator.yaml"])
-	if strings.Contains(operator, "kafka-4.2") || strings.Contains(operator, "4.3.1=") || !strings.Contains(operator, "STRIMZI_POD_SECURITY_PROVIDER_CLASS") {
-		t.Fatal("operator must offer only the reviewed Kafka version under the restricted provider")
+	// The operator validates an image for every supported version at startup,
+	// so every mapping must be present and digest pinned.
+	for _, version := range []string{"4.2.0", "4.2.1", "4.2.2", "4.3.0", "4.3.1", "4.3.2"} {
+		if !strings.Contains(operator, version+"=quay.io/strimzi/kafka:1.3.1-kafka-"+version+"@sha256:") {
+			t.Fatalf("operator lacks a pinned image for supported Kafka %s", version)
+		}
+	}
+	if !strings.Contains(operator, "STRIMZI_POD_SECURITY_PROVIDER_CLASS") {
+		t.Fatal("operator must build operands under the restricted provider")
 	}
 	cluster := string(files["components/kafka/cluster.yaml"])
 	for _, expected := range []string{

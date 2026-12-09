@@ -14,14 +14,19 @@ NAMESPACE = 'data-kafka'
 KAFKA_VERSION = '4.3.2'
 IMAGES = {
     'quay.io/strimzi/operator:1.3.1': 'sha256:55460ee268f7c7108badb50421fcb215cadd2182406c288c4a939744107a7926',
+    'quay.io/strimzi/kafka:1.3.1-kafka-4.2.0': 'sha256:72bd7c7a4d87f8288bac897490e070cee33dd9aa60aa1d13eadb4a4d9871c26a',
+    'quay.io/strimzi/kafka:1.3.1-kafka-4.2.1': 'sha256:713fa9968859d56bfdd4713bce1186c72886f67096d19992cd198d48463c8e95',
+    'quay.io/strimzi/kafka:1.3.1-kafka-4.2.2': 'sha256:1f5da0837cb43ab52f1d50677e2368327e93851bd5f52e5130de69b96d1298fd',
+    'quay.io/strimzi/kafka:1.3.1-kafka-4.3.0': 'sha256:345aea4878800c392725eb1949a462dab82175f08ddd729d61c9df472eb78e08',
+    'quay.io/strimzi/kafka:1.3.1-kafka-4.3.1': 'sha256:a15f05b54941937d3bc6881985679d9f429f7af2025bcbcc045c069cf9a48905',
     'quay.io/strimzi/kafka:1.3.1-kafka-4.3.2': 'sha256:bc23e15a057a5e26e19b10eaa5be4d727b2483a1fe63f9645dcbeca4116d1013',
     'quay.io/strimzi/kafka-bridge:1.2.1': 'sha256:7146ba9b984ce6117646b666c85e96269e98ae4a13727aac3c7fb97d2f08b7b4',
     'quay.io/strimzi/buildah:1.3.1': 'sha256:7a2f75ee2a66b5cd83ebadf9be5efdf452e31cf006714e8f46f8ce16b3806b98',
     'quay.io/strimzi/maven-builder:1.3.1': 'sha256:709aa7ddfe55c355b2ad663a04c72316577b907621bc4365b39732c9f3e6a65f',
 }
 TOLERATIONS = [{'key': 'node-role.kubernetes.io/control-plane', 'operator': 'Exists', 'effect': 'NoSchedule'}]
-# Only the reviewed Kafka version is offered; every other version is refused
-# by the operator because it has no image mapping.
+# The operator refuses to start unless every version it supports maps to an
+# image, so every mapping is kept and pinned; Bareplane renders only 4.3.2.
 VERSIONED = {'STRIMZI_KAFKA_IMAGES', 'STRIMZI_KAFKA_CONNECT_IMAGES', 'STRIMZI_KAFKA_MIRROR_MAKER_2_IMAGES'}
 
 
@@ -56,7 +61,8 @@ def curate(data):
                 for variable in container.get('env', []):
                     value = variable.get('value', '')
                     if variable['name'] in VERSIONED:
-                        variable['value'] = KAFKA_VERSION + '=' + pinned('quay.io/strimzi/kafka:1.3.1-kafka-' + KAFKA_VERSION) + '\n'
+                        mappings = [line.strip().split('=', 1) for line in value.splitlines() if line.strip()]
+                        variable['value'] = ''.join(version + '=' + pinned(image) + '\n' for version, image in mappings)
                     elif value.startswith('quay.io/'):
                         variable['value'] = pinned(value)
         objects.append(obj)

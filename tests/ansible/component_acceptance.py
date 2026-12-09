@@ -94,6 +94,16 @@ class ComponentAcceptance:
                 items = self.api('get', kind, '-n', self.namespace, '-o', 'json').get('items', [])
                 print('Disposable ' + kind + ': ' + json.dumps([dict(name=item['metadata']['name'], conditions=[
                     {key: condition.get(key) for key in ['type', 'status', 'reason']} for condition in item.get('status', {}).get('conditions', [])]) for item in items[:20]]), flush=True)
+            if self.namespace == 'data-kafka':
+                # Operator startup errors name configuration keys and exception
+                # classes only; cluster credentials are never logged by Strimzi.
+                log = self.command('logs', 'deployment/strimzi-cluster-operator', '-n', self.namespace, '--tail=200', '--previous',
+                                   timeout=30).decode(errors='replace')
+                errors = [line[:300] for line in log.splitlines() if 'ERROR' in line or 'Exception' in line][:8]
+                print('Disposable Strimzi operator errors: ' + json.dumps(errors), flush=True)
+                kafka = self.api('get', 'kafka.kafka.strimzi.io', '-n', self.namespace, '-o', 'json').get('items', [])
+                print('Disposable Kafka conditions: ' + json.dumps([[{key: condition.get(key) for key in ['type', 'status', 'reason']}
+                                                                    for condition in item.get('status', {}).get('conditions', [])] for item in kafka]), flush=True)
             if self.namespace == 'metrics-server':
                 service = self.api('get', 'apiservice', 'v1beta1.metrics.k8s.io', '--ignore-not-found', '-o', 'json')
                 print('Disposable aggregation readiness: ' + json.dumps(dict(caPresent=bool(service.get('spec', {}).get('caBundle')),
