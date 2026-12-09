@@ -266,6 +266,31 @@ jobs:
           chmod 0755 "$RUNNER_TEMP/kubectl"
           python tests/gitops/validate.py bin/bareplane "$RUNNER_TEMP/kubectl"
 
+      - name: Re-render the vendored Flink operator from its pinned chart
+        run: |
+          python -m pip install PyYAML==6.0.3
+          work="$RUNNER_TEMP/flink-vendor"
+          mkdir -p "$work"
+          curl -fsSL --retry 3 https://get.helm.sh/helm-v3.22.2-linux-amd64.tar.gz -o "$work/helm.tgz"
+          echo "ceb5ab7ba9f8e973a79c23fe68b5932dbf4f943cb2de0679aaf54e68794a9ffd  $work/helm.tgz" | sha256sum -c -
+          tar -xzf "$work/helm.tgz" -C "$work"
+          curl -fsSL --retry 3 https://archive.apache.org/dist/flink/flink-kubernetes-operator-1.16.1/flink-kubernetes-operator-1.16.1-helm.tgz -o "$work/chart.tgz"
+          python hack/vendor_flink.py "$work/linux-amd64/helm" "$work/chart.tgz" "$work/operator.yaml"
+          if ! cmp -s "$work/operator.yaml" internal/render/gitops/assets/flink/operator.yaml; then
+            mkdir -p "$RUNNER_TEMP/flink-render" && cp "$work/operator.yaml" "$RUNNER_TEMP/flink-render/operator.yaml"
+            echo "::error::The committed Flink operator payload differs from the pinned chart render"
+            exit 1
+          fi
+
+      - name: Keep a differing Flink operator render for review
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: flink-operator-render-${{ github.sha }}
+          path: ${{ runner.temp }}/flink-render/operator.yaml
+          if-no-files-found: ignore
+          retention-days: 3
+
       - name: Validate YAML syntax
         run: |
           ruby -e 'require "yaml"; Dir.glob("**/*.{yml,yaml}", File::FNM_DOTMATCH).reject { |f| f.include?("/.git/") }.each { |f| YAML.load_file(f, aliases: true) }'
