@@ -413,5 +413,10 @@ jobs:
               provider: sops
           EOF
           "$workdir/bareplane" render "$workdir/bareplane.yaml"
-          terraform -chdir="$workdir/.bareplane/terraform" init -backend=false -input=false
+          # The public provider registry occasionally times out; retry init only.
+          for attempt in 1 2 3 4 5; do
+            terraform -chdir="$workdir/.bareplane/terraform" init -backend=false -input=false && break
+            [ "$attempt" = 5 ] && exit 1
+            sleep 15
+          done
           terraform -chdir="$workdir/.bareplane/terraform" validate
