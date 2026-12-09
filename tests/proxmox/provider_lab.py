@@ -83,7 +83,9 @@ def main():
     (seed / 'meta-data').write_text(yaml.safe_dump({'instance-id': HOST, 'local-hostname': HOST}))
     (seed / 'user-data').write_text('#cloud-config\n' + yaml.safe_dump({
         'hostname': HOST, 'fqdn': HOST + '.' + DOMAIN, 'manage_etc_hosts': False,
-        'users': [{'name': 'root', 'lock_passwd': True, 'ssh_authorized_keys': [Path(str(key) + '.pub').read_text().strip()]}],
+        # Debian's cloud images disable root login by default; disable_root:
+        # false installs these keys for root as well as the default user.
+        'ssh_authorized_keys': [Path(str(key) + '.pub').read_text().strip()],
         'disable_root': False, 'ssh_pwauth': False,
         'ssh_keys': {'ed25519_private': host_key.read_text(), 'ed25519_public': Path(str(host_key) + '.pub').read_text()},
         'write_files': [{'path': '/etc/hosts', 'content': '127.0.0.1 localhost\n' + GUEST_ADDRESS + ' ' + HOST + '.' + DOMAIN + ' ' + HOST + '\n'}],
@@ -200,7 +202,7 @@ def main():
             raise RuntimeError('The provider workflow changed an unrelated guest')
         print('Proxmox provider lab passed: real API discovery and doctor, attested Terraform plan and approved apply of one '
               'owned running guest, refusal to replay the consumed plan, a no-op rerun plan, and an untouched unrelated guest.', flush=True)
-    except subprocess.SubprocessError as error:
+    except (subprocess.SubprocessError, RuntimeError, OSError) as error:
         for output in [getattr(error, 'stdout', None), getattr(error, 'stderr', None)]:
             if output:
                 text = output.decode(errors='replace') if isinstance(output, bytes) else output
