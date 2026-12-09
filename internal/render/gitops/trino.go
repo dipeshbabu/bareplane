@@ -85,7 +85,10 @@ func renderTrino(cfg config.Config, files map[string][]byte) error {
 							{"name": "catalog", "mountPath": "/etc/trino/catalog", "readOnly": true},
 							{"name": "data", "mountPath": "/data/trino"},
 						},
-						"readinessProbe":  map[string]any{"httpGet": map[string]any{"path": "/v1/info", "port": "http"}, "initialDelaySeconds": 10, "periodSeconds": 10},
+						// /v1/info answers while Trino is still initializing; the image's
+						// health check passes only once the server reports starting=false.
+						"readinessProbe": map[string]any{"exec": map[string]any{"command": []string{"/usr/lib/trino/bin/health-check"}},
+							"initialDelaySeconds": 10, "periodSeconds": 5, "timeoutSeconds": 5},
 						"livenessProbe":   map[string]any{"httpGet": map[string]any{"path": "/v1/info", "port": "http"}, "initialDelaySeconds": 60, "periodSeconds": 20, "failureThreshold": 6},
 						"securityContext": map[string]any{"allowPrivilegeEscalation": false, "capabilities": map[string]any{"drop": []string{"ALL"}}},
 						"resources":       map[string]any{"requests": map[string]string{"cpu": "100m", "memory": "1Gi"}, "limits": map[string]string{"memory": "2Gi"}},

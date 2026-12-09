@@ -64,7 +64,7 @@ func TestTrinoPayloadIsPinnedIsolatedAndReferencesOnlySecretNames(t *testing.T) 
 		"jdbc:postgresql://bareplane-postgres-rw.data-postgres.svc:5432/app", "connection-password=${ENV:POSTGRES_PASSWORD}",
 		"name: trino-postgres", "key: password", "node-scheduler.include-coordinator=false",
 		"discovery.uri=http://bareplane-trino.data-trino.svc:8080", "bareplane.io/trino-client: \"true\"",
-		"kind: NetworkPolicy", "runAsNonRoot: true", "pod-security.kubernetes.io/enforce: restricted", "name: bareplane-trino-worker",
+		"kind: NetworkPolicy", "runAsNonRoot: true", "/usr/lib/trino/bin/health-check", "pod-security.kubernetes.io/enforce: restricted", "name: bareplane-trino-worker",
 	} {
 		if !strings.Contains(payload, expected) {
 			t.Fatalf("trino payload lacks %q", expected)
