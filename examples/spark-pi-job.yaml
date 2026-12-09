@@ -1,0 +1,67 @@
+# Submit SparkPi to the Bareplane Spark namespace in cluster mode. The submitter
+# creates the driver; the driver creates its executor and removes it when done.
+# CI applies this exact file in the disposable Spark drill.
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: spark-pi
+  namespace: data-spark
+spec:
+  backoffLimit: 0
+  activeDeadlineSeconds: 900
+  template:
+    spec:
+      restartPolicy: Never
+      serviceAccountName: spark-submit
+      automountServiceAccountToken: true
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 185
+        runAsGroup: 185
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+      volumes:
+        - name: defaults
+          configMap:
+            name: bareplane-spark-defaults
+      containers:
+        - name: submit
+          image: apache/spark:4.3.0-scala2.13-java21-python3-ubuntu@sha256:3dedc5c8665a6f472e2f0a3a828207a79a30785090ef325d3af219cb90a73d63
+          command:
+            - /opt/spark/bin/spark-submit
+            - --properties-file
+            - /opt/bareplane/spark/spark-defaults.conf
+            - --name
+            - spark-pi
+            - --conf
+            - spark.executor.instances=1
+            - --conf
+            - spark.driver.memory=512m
+            - --conf
+            - spark.executor.memory=512m
+            - --conf
+            - spark.kubernetes.driver.request.cores=250m
+            - --conf
+            - spark.kubernetes.executor.request.cores=250m
+            - --class
+            - org.apache.spark.examples.SparkPi
+            - local:///opt/spark/examples/jars/spark-examples_2.13-4.3.0.jar
+            - "200"
+          volumeMounts:
+            - name: defaults
+              mountPath: /opt/bareplane/spark
+              readOnly: true
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop: ["ALL"]
+          resources:
+            requests:
+              cpu: 100m
+              memory: 512Mi
+            limits:
+              memory: 1Gi

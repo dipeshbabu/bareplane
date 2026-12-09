@@ -97,7 +97,7 @@ jobs:
           retention-days: 7
 
   join-topology:
-    name: "${{ matrix.mode == 'trino' && 'Trino query VM' || matrix.mode == 'kafka' && 'Kafka broker recovery VM' || matrix.mode == 'postgres' && 'Postgres backup and restore VM' || matrix.mode == 'node-features' && 'Node feature discovery VM' || matrix.mode == 'existing-class' && 'Existing storage class VM' || matrix.mode == 'core-profile' && 'Core profile VM' || matrix.mode == 'local-storage' && 'Core local storage VM' || matrix.mode == 'observability' && 'Core observability VM' || matrix.mode == 'vault' && 'Core Vault VM' || matrix.mode == 'sops' && 'Core SOPS VM' || matrix.mode == 'external-dns' && 'Core DNS VM' || matrix.mode == 'metrics-server' && 'Core Metrics Server VM' || matrix.mode == 'kubelet-tls' && 'Kubelet serving TLS VMs' || matrix.mode == 'etcd-snapshot' && 'Etcd snapshot restore VMs' || matrix.mode == 'cilium-upgrade' && 'Cilium upgrade VMs' || matrix.mode == 'worker-replacement' && 'Worker replacement VMs' || matrix.mode == 'control-plane-replacement' && 'Control-plane replacement VMs' || matrix.mode == 'kubernetes-upgrade' && 'Kubernetes upgrade VMs' || matrix.mode == 'cert-manager' && 'Core cert-manager VM' || matrix.mode == 'handoff' && 'GitOps handoff VM' || matrix.mode == 'argocd' && 'Argo installation VM' || matrix.mode == 'recovery' && 'Bootstrap recovery VM' || matrix.mode == 'apply' && 'Bootstrap apply VMs' || 'Multi-node join VMs' }}"
+    name: "${{ matrix.mode == 'spark' && 'Spark submission VM' || matrix.mode == 'trino' && 'Trino query VM' || matrix.mode == 'kafka' && 'Kafka broker recovery VM' || matrix.mode == 'postgres' && 'Postgres backup and restore VM' || matrix.mode == 'node-features' && 'Node feature discovery VM' || matrix.mode == 'existing-class' && 'Existing storage class VM' || matrix.mode == 'core-profile' && 'Core profile VM' || matrix.mode == 'local-storage' && 'Core local storage VM' || matrix.mode == 'observability' && 'Core observability VM' || matrix.mode == 'vault' && 'Core Vault VM' || matrix.mode == 'sops' && 'Core SOPS VM' || matrix.mode == 'external-dns' && 'Core DNS VM' || matrix.mode == 'metrics-server' && 'Core Metrics Server VM' || matrix.mode == 'kubelet-tls' && 'Kubelet serving TLS VMs' || matrix.mode == 'etcd-snapshot' && 'Etcd snapshot restore VMs' || matrix.mode == 'cilium-upgrade' && 'Cilium upgrade VMs' || matrix.mode == 'worker-replacement' && 'Worker replacement VMs' || matrix.mode == 'control-plane-replacement' && 'Control-plane replacement VMs' || matrix.mode == 'kubernetes-upgrade' && 'Kubernetes upgrade VMs' || matrix.mode == 'cert-manager' && 'Core cert-manager VM' || matrix.mode == 'handoff' && 'GitOps handoff VM' || matrix.mode == 'argocd' && 'Argo installation VM' || matrix.mode == 'recovery' && 'Bootstrap recovery VM' || matrix.mode == 'apply' && 'Bootstrap apply VMs' || 'Multi-node join VMs' }}"
     # Keep nested-KVM acceptance on an explicit host release rather than a
     # rolling runner alias; guest OS and lifecycle assertions remain pinned.
     runs-on: ubuntu-24.04
@@ -105,7 +105,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        mode: [phases, apply, recovery, argocd, handoff, cert-manager, kubelet-tls, etcd-snapshot, cilium-upgrade, worker-replacement, control-plane-replacement, kubernetes-upgrade, metrics-server, external-dns, sops, vault, observability, local-storage, core-profile, existing-class, node-features, postgres, kafka, trino]
+        mode: [phases, apply, recovery, argocd, handoff, cert-manager, kubelet-tls, etcd-snapshot, cilium-upgrade, worker-replacement, control-plane-replacement, kubernetes-upgrade, metrics-server, external-dns, sops, vault, observability, local-storage, core-profile, existing-class, node-features, postgres, kafka, trino, spark]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-go@v5
@@ -153,6 +153,7 @@ jobs:
           BAREPLANE_TEST_POSTGRES: "${{ matrix.mode == 'postgres' && '1' || '0' }}"
           BAREPLANE_TEST_KAFKA: "${{ matrix.mode == 'kafka' && '1' || '0' }}"
           BAREPLANE_TEST_TRINO: "${{ matrix.mode == 'trino' && '1' || '0' }}"
+          BAREPLANE_TEST_SPARK: "${{ matrix.mode == 'spark' && '1' || '0' }}"
           BAREPLANE_TEST_GIT_REF: "${{ github.event.pull_request.head.sha || github.sha }}"
           BAREPLANE_TEST_GIT_REPO: "${{ github.event.pull_request.head.repo.clone_url || format('{0}/{1}.git', github.server_url, github.repository) }}"
         run: |
