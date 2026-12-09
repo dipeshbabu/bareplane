@@ -1,0 +1,181 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+    bareplane.io/cluster: lab
+    bareplane.io/component: redis
+  labels:
+    bareplane.io/redis-client: "true"
+    pod-security.kubernetes.io/enforce: restricted
+  name: data-redis
+---
+apiVersion: v1
+data:
+  valkey.conf: |
+    bind 0.0.0.0
+    port 6379
+    protected-mode yes
+    dir /data
+    appendonly yes
+    appendfsync everysec
+    appenddirname appendonlydir
+    save ""
+    maxmemory-policy noeviction
+    include /etc/valkey/auth/auth.conf
+kind: ConfigMap
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+    bareplane.io/cluster: lab
+    bareplane.io/component: redis
+  name: bareplane-valkey
+  namespace: data-redis
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+    bareplane.io/cluster: lab
+    bareplane.io/component: redis
+  name: bareplane-redis
+  namespace: data-redis
+spec:
+  ports:
+    - name: redis
+      port: 6379
+      targetPort: redis
+  selector:
+    app.kubernetes.io/name: valkey
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+    bareplane.io/cluster: lab
+    bareplane.io/component: redis
+  name: redis-clients
+  namespace: data-redis
+spec:
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              bareplane.io/redis-client: "true"
+      ports:
+        - port: 6379
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: valkey
+  policyTypes:
+    - Ingress
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    bareplane.io/cluster: lab
+    bareplane.io/component: redis
+  name: bareplane-valkey
+  namespace: data-redis
+spec:
+  persistentVolumeClaimRetentionPolicy:
+    whenDeleted: Retain
+    whenScaled: Retain
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: valkey
+  serviceName: bareplane-redis
+  template:
+    metadata:
+      annotations:
+        bareplane.io/configuration: d27f1a427a9125967c5c7391d7c24dd77e60f00f2bc313e984af975a9df29b1a
+      labels:
+        app.kubernetes.io/name: valkey
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - command:
+            - valkey-server
+            - /etc/valkey/valkey.conf
+          image: valkey/valkey:9.2.1-alpine@sha256:89a978dab433c98ba6dfcd06cb94a8adb57ccc465306d35e4e03bd3ce5083b66
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            initialDelaySeconds: 20
+            periodSeconds: 10
+            tcpSocket:
+              port: redis
+          name: valkey
+          ports:
+            - containerPort: 6379
+              name: redis
+          readinessProbe:
+            periodSeconds: 5
+            tcpSocket:
+              port: redis
+          resources:
+            limits:
+              memory: 512Mi
+            requests:
+              cpu: 50m
+              memory: 128Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+            readOnlyRootFilesystem: true
+          volumeMounts:
+            - mountPath: /data
+              name: data
+            - mountPath: /etc/valkey/valkey.conf
+              name: configuration
+              readOnly: true
+              subPath: valkey.conf
+            - mountPath: /etc/valkey/auth
+              name: auth
+              readOnly: true
+            - mountPath: /tmp
+              name: tmp
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 999
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+      volumes:
+        - configMap:
+            name: bareplane-valkey
+          name: configuration
+        - name: auth
+          secret:
+            items:
+              - key: auth.conf
+                path: auth.conf
+            secretName: valkey-auth
+        - emptyDir: {}
+          name: tmp
+  volumeClaimTemplates:
+    - apiVersion: v1
+      kind: PersistentVolumeClaim
+      metadata:
+        name: data
+      spec:
+        accessModes:
+          - ReadWriteOnce
+        resources:
+          requests:
+            storage: 1Gi
+        storageClassName: lab-dynamic-csi
+        volumeMode: Filesystem
