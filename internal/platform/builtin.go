@@ -30,7 +30,7 @@ func Builtin() (*Registry, error) {
 		{ID: "flink", Dependencies: []string{"argocd"}, Owner: GitOps, Status: Implemented, Namespace: "data-flink", BaseWave: 0},
 		{ID: "clickhouse", Dependencies: []string{"storage"}, Owner: GitOps, Status: Implemented, Namespace: "data-clickhouse", BaseWave: -9},
 		{ID: "redis", Dependencies: []string{"storage"}, Owner: GitOps, Status: Implemented, Namespace: "data-redis", BaseWave: -9},
-		{ID: "superset", Dependencies: []string{"postgres", "trino"}, Owner: GitOps, Status: Unavailable, BaseWave: 1},
+		{ID: "superset", Dependencies: []string{"postgres", "trino"}, Owner: GitOps, Status: Implemented, Namespace: "data-superset", BaseWave: 1},
 	}
 	return New(components)
 }

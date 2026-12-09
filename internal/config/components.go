@@ -52,6 +52,9 @@ func (c Config) PlatformSelection() platform.Selection {
 	if c.Spec.Flink != nil {
 		selection.Enabled = append(selection.Enabled, "flink")
 	}
+	if c.Spec.Superset != nil {
+		selection.Enabled = append(selection.Enabled, "superset")
+	}
 	if c.Spec.Features.Observability || c.Spec.Observability != nil {
 		selection.Enabled = append(selection.Enabled, "observability")
 	}

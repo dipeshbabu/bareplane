@@ -46,6 +46,7 @@ type Spec struct {
 	Redis         *RedisConfig         `yaml:"redis,omitempty"`
 	ClickHouse    *ClickHouseConfig    `yaml:"clickhouse,omitempty"`
 	Flink         *FlinkConfig         `yaml:"flink,omitempty"`
+	Superset      *SupersetConfig      `yaml:"superset,omitempty"`
 	Features      Features             `yaml:"features"`
 	Profiles      []string             `yaml:"profiles"`
 	DNS           DNS                  `yaml:"dns"`
@@ -185,6 +186,7 @@ func (c Config) Validate() error {
 	problems = append(problems, c.validateRedis()...)
 	problems = append(problems, c.validateClickHouse()...)
 	problems = append(problems, c.validateFlink()...)
+	problems = append(problems, c.validateSuperset()...)
 
 	if len(c.Spec.Nodes) == 0 {
 		problems = append(problems, "spec.nodes must contain at least one node group")

@@ -13,14 +13,14 @@ class ComponentAcceptance:
     def __init__(self, kubectl, repository, component, profile=None):
         if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('BAREPLANE_DISPOSABLE_VM') != '1':
             raise RuntimeError('Component acceptance is restricted to disposable GitHub runners')
-        if component not in {'cert-manager', 'metrics-server', 'external-dns', 'secrets-sops', 'vault', 'observability', 'storage', 'storage-existing', 'node-feature-discovery', 'postgres', 'kafka', 'trino', 'spark', 'airflow', 'redis', 'clickhouse', 'flink'}:
+        if component not in {'cert-manager', 'metrics-server', 'external-dns', 'secrets-sops', 'vault', 'observability', 'storage', 'storage-existing', 'node-feature-discovery', 'postgres', 'kafka', 'trino', 'spark', 'airflow', 'redis', 'clickhouse', 'flink', 'superset'}:
             raise RuntimeError('Unknown disposable component fixture')
-        if profile not in {None, 'data'}:
+        if profile not in {None, 'data', 'superset'}:
             raise RuntimeError('Unknown disposable profile fixture')
         logical = 'storage' if component == 'storage-existing' else component
         # A profile fixture's root lists every component Application at once.
         fixture = profile or ('existing-storage' if component == 'storage-existing' else component)
-        self.kubectl, self.namespace, self.name = kubectl, {'vault': 'vault-secrets', 'storage': 'local-storage', 'storage-existing': 'storage-contract', 'postgres': 'cnpg-system', 'kafka': 'data-kafka', 'trino': 'data-trino', 'spark': 'data-spark', 'airflow': 'data-airflow', 'redis': 'data-redis', 'clickhouse': 'data-clickhouse', 'flink': 'data-flink'}.get(component, component), 'lab-' + logical
+        self.kubectl, self.namespace, self.name = kubectl, {'vault': 'vault-secrets', 'storage': 'local-storage', 'storage-existing': 'storage-contract', 'postgres': 'cnpg-system', 'kafka': 'data-kafka', 'trino': 'data-trino', 'spark': 'data-spark', 'airflow': 'data-airflow', 'redis': 'data-redis', 'clickhouse': 'data-clickhouse', 'flink': 'data-flink', 'superset': 'data-superset'}.get(component, component), 'lab-' + logical
         self.revision = os.environ.get('BAREPLANE_TEST_GIT_REF', '')
         source_repo = os.environ.get('BAREPLANE_TEST_GIT_REPO', '')
         if not re.fullmatch('[0-9a-f]{40}', self.revision) or not re.fullmatch(r'https://github\.com/[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+\.git', source_repo):

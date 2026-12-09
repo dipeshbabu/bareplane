@@ -1,0 +1,253 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+    bareplane.io/cluster: lab
+    bareplane.io/component: superset
+  labels:
+    bareplane.io/superset-client: "true"
+    bareplane.io/trino-client: "true"
+    pod-security.kubernetes.io/enforce: restricted
+  name: data-superset
+---
+apiVersion: v1
+data:
+  superset_config.py: |
+    import os
+
+    SECRET_KEY = os.environ["SUPERSET_SECRET_KEY"]
+    SQLALCHEMY_DATABASE_URI = os.environ["SUPERSET_DATABASE_URI"]
+    SQLALCHEMY_TRACK_MODIFICATIONS = False
+    CACHE_CONFIG = {"CACHE_TYPE": "SimpleCache", "CACHE_DEFAULT_TIMEOUT": 300}
+    DATA_CACHE_CONFIG = CACHE_CONFIG
+    WTF_CSRF_ENABLED = True
+    TALISMAN_ENABLED = False
+    PREVENT_UNSAFE_DB_CONNECTIONS = True
+    FEATURE_FLAGS = {"ENABLE_TEMPLATE_PROCESSING": False}
+kind: ConfigMap
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+    bareplane.io/cluster: lab
+    bareplane.io/component: superset
+  name: bareplane-superset
+  namespace: data-superset
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-5"
+    bareplane.io/cluster: lab
+    bareplane.io/component: superset
+  name: bareplane-superset-init
+  namespace: data-superset
+spec:
+  activeDeadlineSeconds: 900
+  backoffLimit: 2
+  template:
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - command:
+            - /bin/bash
+            - -c
+            - |-
+              set -eu
+              superset db upgrade
+              superset fab create-admin --username "$ADMIN_USERNAME" --password "$ADMIN_PASSWORD" --firstname Bareplane --lastname Admin --email admin@bareplane.invalid
+              superset init
+          env:
+            - name: SUPERSET_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: secret-key
+                  name: superset-runtime
+            - name: SUPERSET_DATABASE_URI
+              valueFrom:
+                secretKeyRef:
+                  key: database-uri
+                  name: superset-runtime
+            - name: ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  key: admin-username
+                  name: superset-runtime
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: admin-password
+                  name: superset-runtime
+          image: registry.example.com/bareplane/superset:6.1.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          name: init
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 50m
+              memory: 512Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /app/pythonpath/superset_config.py
+              name: configuration
+              readOnly: true
+              subPath: superset_config.py
+            - mountPath: /app/superset_home
+              name: home
+      enableServiceLinks: false
+      restartPolicy: Never
+      securityContext:
+        fsGroup: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+      volumes:
+        - configMap:
+            name: bareplane-superset
+          name: configuration
+        - emptyDir: {}
+          name: home
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+    bareplane.io/cluster: lab
+    bareplane.io/component: superset
+  name: bareplane-superset
+  namespace: data-superset
+spec:
+  ports:
+    - name: http
+      port: 8088
+      targetPort: http
+  selector:
+    app.kubernetes.io/name: superset
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+    bareplane.io/cluster: lab
+    bareplane.io/component: superset
+  name: superset-clients
+  namespace: data-superset
+spec:
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              bareplane.io/superset-client: "true"
+      ports:
+        - port: 8088
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: superset
+  policyTypes:
+    - Ingress
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    bareplane.io/cluster: lab
+    bareplane.io/component: superset
+  name: bareplane-superset
+  namespace: data-superset
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: superset
+  template:
+    metadata:
+      annotations:
+        bareplane.io/configuration: 91b94efaf79a937a546117bf00a99ddc67c5f402256c3b91a4dc7cf34ded83a7
+      labels:
+        app.kubernetes.io/name: superset
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: SUPERSET_SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: secret-key
+                  name: superset-runtime
+            - name: SUPERSET_DATABASE_URI
+              valueFrom:
+                secretKeyRef:
+                  key: database-uri
+                  name: superset-runtime
+          image: registry.example.com/bareplane/superset:6.1.0@sha256:0000000000000000000000000000000000000000000000000000000000000000
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            failureThreshold: 6
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          name: superset
+          ports:
+            - containerPort: 8088
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            limits:
+              memory: 2Gi
+            requests:
+              cpu: 100m
+              memory: 768Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /app/pythonpath/superset_config.py
+              name: configuration
+              readOnly: true
+              subPath: superset_config.py
+            - mountPath: /app/superset_home
+              name: home
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+      volumes:
+        - configMap:
+            name: bareplane-superset
+          name: configuration
+        - emptyDir: {}
+          name: home
