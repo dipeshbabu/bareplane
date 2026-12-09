@@ -40,7 +40,8 @@ CLUSTER = 'pvelab'
 
 
 def run(args, **kwargs):
-    return subprocess.run([str(arg) for arg in args], check=True, timeout=kwargs.pop('timeout', 2400), **kwargs)
+    kwargs.setdefault('check', True)
+    return subprocess.run([str(arg) for arg in args], timeout=kwargs.pop('timeout', 2400), **kwargs)
 
 
 def download(url, target, algorithm, expected):
@@ -132,8 +133,9 @@ def main():
         apt = 'DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold'
         retry = 'for attempt in 1 2 3 4 5 6; do {0} && break; [ $attempt = 6 ] && exit 1; sleep 20; done'
         ssh(retry.format(apt + ' update && ' + apt + ' full-upgrade -y && ' + apt + ' install -y proxmox-default-kernel'), timeout=2400)
-        ssh('systemctl reboot', check=False)
-        time.sleep(20)
+        # Detach the reboot so the SSH session returns before it drops.
+        ssh('nohup sh -c "sleep 2; systemctl reboot" >/dev/null 2>&1 &', check=False, timeout=60)
+        time.sleep(30)
         wait_ssh()
         ssh("echo 'postfix postfix/main_mailer_type select No configuration' | debconf-set-selections")
         ssh(retry.format(apt + ' update && ' + apt + ' install -y proxmox-ve postfix open-iscsi chrony'), timeout=2400)
