@@ -7,7 +7,8 @@
 continuously archives WAL and takes daily base backups to an off-host,
 S3-compatible bucket.
 
-The `data` profile stays unavailable: Airflow is not implemented yet. Select Postgres on its own with `spec.postgres`.
+Every `data` profile component is now implemented; the profile still requires
+each component's explicit contract. Select Postgres on its own with `spec.postgres`.
 
 ## Configuration
 

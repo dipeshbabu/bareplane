@@ -145,10 +145,12 @@ func TestPostgresRequiresProvisioningClassAndBackupContract(t *testing.T) {
 	}
 }
 
-func TestDataProfileStaysUnavailableWithPostgresImplemented(t *testing.T) {
+func TestDataProfileRequiresEveryComponentContract(t *testing.T) {
 	cfg := postgresFixture(t)
 	cfg.Spec.Profiles = []string{"data"}
+	// Postgres alone cannot satisfy the profile: Kafka, Trino, Spark and
+	// Airflow each need their own explicit contract before rendering.
 	if _, err := Render(cfg); err == nil {
-		t.Fatal("data profile must remain unavailable until all its components are implemented")
+		t.Fatal("data profile rendered without every component's contract")
 	}
 }

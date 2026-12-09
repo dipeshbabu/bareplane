@@ -44,7 +44,7 @@ func TestMinimalHasOneGitOpsOwnerAndExcludesBootstrapCilium(t *testing.T) {
 	}
 }
 
-func TestAIDataAndFullResolveCoherentButExplicitlyUnavailableGraphs(t *testing.T) {
+func TestAIDataAndFullResolveCoherentGraphsWithAIUnavailable(t *testing.T) {
 	registry, err := Builtin()
 	if err != nil {
 		t.Fatal(err)
@@ -68,8 +68,19 @@ func TestAIDataAndFullResolveCoherentButExplicitlyUnavailableGraphs(t *testing.T
 				t.Fatalf("%s missing %s", profile, id)
 			}
 		}
-		if err := result.RequireAvailable(false); err == nil || !strings.Contains(err.Error(), "unavailable") {
-			t.Fatalf("partial %s accepted: %v", profile, err)
+		err = result.RequireAvailable(false)
+		switch profile {
+		case "ai":
+			// GPU passthrough-to-workload is not implemented.
+			if err == nil || !strings.Contains(err.Error(), "unavailable") {
+				t.Fatalf("partial %s accepted: %v", profile, err)
+			}
+		case "data":
+			// Every data component has an implementation and recovery story;
+			// rendering still requires each component's explicit contract.
+			if err != nil {
+				t.Fatalf("implemented data profile refused: %v", err)
+			}
 		}
 		for _, item := range result.Components {
 			for _, dependency := range item.Dependencies {
