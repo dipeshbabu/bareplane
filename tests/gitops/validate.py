@@ -399,6 +399,20 @@ def main():
         for app in kafka_apps:
             validator.validate(app)
         applications += kafka_apps
+        trino_root = root / 'trino'
+        trino_root.mkdir()
+        trino_config = yaml.safe_load((Path(__file__).resolve().parents[2] / 'examples/trino-fixture.yaml').read_bytes())
+        trino_config['metadata']['name'] = 'false'
+        trino_config['spec']['trino']['postgresCredentialsSecret'] = '123'
+        trino_path = trino_root / 'bareplane.yaml'
+        trino_path.write_text(yaml.safe_dump(trino_config), encoding='utf-8')
+        run([bareplane, 'gitops', 'render', str(trino_path)])
+        trino_export = trino_root / 'gitops'
+        documents += list(yaml.safe_load_all(run([kubectl, 'kustomize', str(trino_export / 'components/trino')])))
+        trino_apps = list(yaml.safe_load_all(run([kubectl, 'kustomize', str(trino_export / trino_config['spec']['gitops']['rootPath'])])))
+        for app in trino_apps:
+            validator.validate(app)
+        applications += trino_apps
         for kind in ['SecretStore', 'ExternalSecret']:
             script = vault_configmap['data']['resource.customizations.health.external-secrets.io_' + kind]
             for status, expected in [('True', 'Healthy'), ('False', 'Degraded'), ('Unknown', 'Progressing')]:

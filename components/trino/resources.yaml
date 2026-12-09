@@ -1,0 +1,314 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+    bareplane.io/cluster: lab
+    bareplane.io/component: trino
+  labels:
+    bareplane.io/trino-client: "true"
+    pod-security.kubernetes.io/enforce: restricted
+  name: data-trino
+---
+apiVersion: v1
+data:
+  config.properties: |
+    coordinator=true
+    node-scheduler.include-coordinator=false
+    http-server.http.port=8080
+    discovery.uri=http://bareplane-trino.data-trino.svc:8080
+  node.properties: |
+    node.environment=bareplane
+    node.data-dir=/data/trino
+    plugin.dir=/usr/lib/trino/plugin
+kind: ConfigMap
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+    bareplane.io/cluster: lab
+    bareplane.io/component: trino
+  name: bareplane-trino-coordinator
+  namespace: data-trino
+---
+apiVersion: v1
+data:
+  config.properties: |
+    coordinator=false
+    http-server.http.port=8080
+    discovery.uri=http://bareplane-trino.data-trino.svc:8080
+  node.properties: |
+    node.environment=bareplane
+    node.data-dir=/data/trino
+    plugin.dir=/usr/lib/trino/plugin
+kind: ConfigMap
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+    bareplane.io/cluster: lab
+    bareplane.io/component: trino
+  name: bareplane-trino-worker
+  namespace: data-trino
+---
+apiVersion: v1
+data:
+  postgresql.properties: |
+    connector.name=postgresql
+    connection-url=jdbc:postgresql://bareplane-postgres-rw.data-postgres.svc:5432/app
+    connection-user=${ENV:POSTGRES_USER}
+    connection-password=${ENV:POSTGRES_PASSWORD}
+  tpch.properties: |
+    connector.name=tpch
+kind: ConfigMap
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+    bareplane.io/cluster: lab
+    bareplane.io/component: trino
+  name: bareplane-trino-catalog
+  namespace: data-trino
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+    bareplane.io/cluster: lab
+    bareplane.io/component: trino
+  name: bareplane-trino
+  namespace: data-trino
+spec:
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+  selector:
+    app.kubernetes.io/component: coordinator
+    app.kubernetes.io/name: trino
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+    bareplane.io/cluster: lab
+    bareplane.io/component: trino
+  name: trino-clients
+  namespace: data-trino
+spec:
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              bareplane.io/trino-client: "true"
+      ports:
+        - port: 8080
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: trino
+  policyTypes:
+    - Ingress
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    bareplane.io/cluster: lab
+    bareplane.io/component: trino
+  name: bareplane-trino-coordinator
+  namespace: data-trino
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: coordinator
+      app.kubernetes.io/name: trino
+  template:
+    metadata:
+      annotations:
+        bareplane.io/configuration: dcebb038828eb8484d5af6d2d88f44e767fe0d28aa99dfc58568a2afcd0576b0
+      labels:
+        app.kubernetes.io/component: coordinator
+        app.kubernetes.io/name: trino
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  key: username
+                  name: trino-postgres
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: trino-postgres
+          image: trinodb/trino:484@sha256:0d22d9d4333a49dbb3194118d9a14e6726ed90f7eb76afdfe883df90a8b6ece1
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            failureThreshold: 6
+            httpGet:
+              path: /v1/info
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          name: trino
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /v1/info
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            limits:
+              memory: 2Gi
+            requests:
+              cpu: 100m
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /etc/trino/config.properties
+              name: configuration
+              readOnly: true
+              subPath: config.properties
+            - mountPath: /etc/trino/node.properties
+              name: configuration
+              readOnly: true
+              subPath: node.properties
+            - mountPath: /etc/trino/catalog
+              name: catalog
+              readOnly: true
+            - mountPath: /data/trino
+              name: data
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+      volumes:
+        - configMap:
+            name: bareplane-trino-coordinator
+          name: configuration
+        - configMap:
+            name: bareplane-trino-catalog
+          name: catalog
+        - emptyDir: {}
+          name: data
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    bareplane.io/cluster: lab
+    bareplane.io/component: trino
+  name: bareplane-trino-worker
+  namespace: data-trino
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: worker
+      app.kubernetes.io/name: trino
+  template:
+    metadata:
+      annotations:
+        bareplane.io/configuration: 5297bffd0e8d68c92b2b6d45fc2575b7ddafc6bd3cffafb4521a0b0247c496c7
+      labels:
+        app.kubernetes.io/component: worker
+        app.kubernetes.io/name: trino
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - env:
+            - name: POSTGRES_USER
+              valueFrom:
+                secretKeyRef:
+                  key: username
+                  name: trino-postgres
+            - name: POSTGRES_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: password
+                  name: trino-postgres
+          image: trinodb/trino:484@sha256:0d22d9d4333a49dbb3194118d9a14e6726ed90f7eb76afdfe883df90a8b6ece1
+          imagePullPolicy: IfNotPresent
+          livenessProbe:
+            failureThreshold: 6
+            httpGet:
+              path: /v1/info
+              port: http
+            initialDelaySeconds: 60
+            periodSeconds: 20
+          name: trino
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            httpGet:
+              path: /v1/info
+              port: http
+            initialDelaySeconds: 10
+            periodSeconds: 10
+          resources:
+            limits:
+              memory: 2Gi
+            requests:
+              cpu: 100m
+              memory: 1Gi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /etc/trino/config.properties
+              name: configuration
+              readOnly: true
+              subPath: config.properties
+            - mountPath: /etc/trino/node.properties
+              name: configuration
+              readOnly: true
+              subPath: node.properties
+            - mountPath: /etc/trino/catalog
+              name: catalog
+              readOnly: true
+            - mountPath: /data/trino
+              name: data
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 1000
+        runAsGroup: 1000
+        runAsNonRoot: true
+        runAsUser: 1000
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+      volumes:
+        - configMap:
+            name: bareplane-trino-worker
+          name: configuration
+        - configMap:
+            name: bareplane-trino-catalog
+          name: catalog
+        - emptyDir: {}
+          name: data

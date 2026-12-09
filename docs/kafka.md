@@ -5,8 +5,8 @@ operator and declares one Bareplane-owned Apache Kafka 4.3.2 cluster in KRaft
 mode, with no ZooKeeper. Each node runs as both controller and broker, and
 keeps its log directories on a retained claim.
 
-The `data` profile stays unavailable: Spark, Airflow and Trino are not
-implemented yet. Select Kafka on its own with `spec.kafka`.
+The `data` profile stays unavailable: Spark and Airflow are not implemented
+yet. Select Kafka on its own with `spec.kafka`.
 
 ## Configuration
 

@@ -7,8 +7,8 @@
 continuously archives WAL and takes daily base backups to an off-host,
 S3-compatible bucket.
 
-The `data` profile stays unavailable: Spark, Airflow and Trino are not
-implemented yet. Select Postgres on its own with `spec.postgres`.
+The `data` profile stays unavailable: Spark and Airflow are not implemented
+yet. Select Postgres on its own with `spec.postgres`.
 
 ## Configuration
 
