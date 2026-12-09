@@ -503,6 +503,20 @@ def main():
         for app in flink_apps:
             validator.validate(app)
         applications += flink_apps
+        superset_root = root / 'superset'
+        superset_root.mkdir()
+        superset_config = yaml.safe_load((Path(__file__).resolve().parents[2] / 'examples/superset-fixture.yaml').read_bytes())
+        superset_config['metadata']['name'] = 'false'
+        superset_config['spec']['superset']['runtimeSecret'] = '123'
+        superset_path = superset_root / 'bareplane.yaml'
+        superset_path.write_text(yaml.safe_dump(superset_config), encoding='utf-8')
+        run([bareplane, 'gitops', 'render', str(superset_path)])
+        superset_export = superset_root / 'gitops'
+        documents += list(yaml.safe_load_all(run([kubectl, 'kustomize', str(superset_export / 'components/superset')])))
+        superset_apps = list(yaml.safe_load_all(run([kubectl, 'kustomize', str(superset_export / superset_config['spec']['gitops']['rootPath'])])))
+        for app in superset_apps:
+            validator.validate(app)
+        applications += superset_apps
         for kind in ['SecretStore', 'ExternalSecret']:
             script = vault_configmap['data']['resource.customizations.health.external-secrets.io_' + kind]
             for status, expected in [('True', 'Healthy'), ('False', 'Degraded'), ('Unknown', 'Progressing')]:

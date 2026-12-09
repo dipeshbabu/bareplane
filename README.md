@@ -115,6 +115,7 @@ The `minimal` profile starts with Argo CD. Use [explicit component selections](d
 - [Redis-compatible Valkey](docs/redis.md) with append-only persistence and tested recovery
 - [ClickHouse](docs/clickhouse.md) with native off-host backups and a tested restore
 - [Flink](docs/flink.md) stream processing with off-host checkpoints and tested savepoint recovery
+- [Superset](docs/superset.md) dashboards over Trino, from a reviewed driver-complete image recipe
 
 Each integration has configuration and dependency requirements. The [`data` profile](docs/data-profile.md) composes Postgres, Kafka, Trino, Spark and Airflow and is verified together in CI. The AI/GPU profile remains unavailable until GPU passthrough to a model workload is verified.
 
