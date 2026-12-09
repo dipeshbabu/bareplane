@@ -40,6 +40,7 @@ type Spec struct {
 	Storage       *StorageConfig       `yaml:"storage,omitempty"`
 	Postgres      *PostgresConfig      `yaml:"postgres,omitempty"`
 	Kafka         *KafkaConfig         `yaml:"kafka,omitempty"`
+	Trino         *TrinoConfig         `yaml:"trino,omitempty"`
 	Features      Features             `yaml:"features"`
 	Profiles      []string             `yaml:"profiles"`
 	DNS           DNS                  `yaml:"dns"`
@@ -173,6 +174,7 @@ func (c Config) Validate() error {
 	problems = append(problems, c.validateStorage()...)
 	problems = append(problems, c.validatePostgres()...)
 	problems = append(problems, c.validateKafka()...)
+	problems = append(problems, c.validateTrino()...)
 
 	if len(c.Spec.Nodes) == 0 {
 		problems = append(problems, "spec.nodes must contain at least one node group")

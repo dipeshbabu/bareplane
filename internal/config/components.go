@@ -34,6 +34,9 @@ func (c Config) PlatformSelection() platform.Selection {
 	if c.Spec.Kafka != nil {
 		selection.Enabled = append(selection.Enabled, "kafka")
 	}
+	if c.Spec.Trino != nil {
+		selection.Enabled = append(selection.Enabled, "trino")
+	}
 	if c.Spec.Features.Observability || c.Spec.Observability != nil {
 		selection.Enabled = append(selection.Enabled, "observability")
 	}
