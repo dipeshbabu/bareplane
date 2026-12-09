@@ -113,7 +113,7 @@ The `minimal` profile starts with Argo CD. Use [explicit component selections](d
 - [Spark](docs/spark.md) native submission into a restricted, quota-bound namespace
 - [Airflow](docs/airflow.md) workflows with Postgres-backed metadata and token-authenticated API
 
-Each integration has configuration and dependency requirements. The AI/GPU and data profiles remain unavailable until all of their components are implemented and verified.
+Each integration has configuration and dependency requirements. The [`data` profile](docs/data-profile.md) composes Postgres, Kafka, Trino, Spark and Airflow and is verified together in CI. The AI/GPU profile remains unavailable until GPU passthrough to a model workload is verified.
 
 The [core convergence guide](docs/core-profile.md) covers the tested combination of certificates, metrics, observability and retained local storage.
 

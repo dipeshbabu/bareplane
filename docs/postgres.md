@@ -7,8 +7,8 @@
 continuously archives WAL and takes daily base backups to an off-host,
 S3-compatible bucket.
 
-Every `data` profile component is now implemented; the profile still requires
-each component's explicit contract. Select Postgres on its own with `spec.postgres`.
+It is part of the [`data` profile](data-profile.md), and can also be selected
+on its own. Select Postgres on its own with `spec.postgres`.
 
 ## Configuration
 

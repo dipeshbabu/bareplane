@@ -10,7 +10,7 @@ The current executable minimal profile remains **Argo CD only**, with bootstrap-
 | --- | --- |
 | `minimal` (also the empty-profile default) | Bootstrap Cilium plus GitOps Argo CD; available now. |
 | `ai` | Base defaults plus passthrough, host drivers, node discovery, GPU scheduling, storage/model cache, model serving, and Ray; unavailable until their focused implementation issues land. |
-| `data` | Base defaults plus storage/recovery, Postgres, Kafka, Spark, Airflow, and Trino; unavailable until storage/recovery and component implementations are verified. |
+| `data` | Base defaults plus storage, Postgres, Kafka, Spark, Airflow, and Trino, each with an explicit recovery story; implemented and verified together ([data profile](data-profile.md)). Rendering requires every component's contract. |
 | `full` | Set union of minimal, AI, and data closures, not a duplicated platform tree. |
 
 Jupyter/OpenWebUI and alternative or supporting data services (Flink, ClickHouse, Redis, Superset) have explicit optional registry entries rather than being enabled indiscriminately. cert-manager, Metrics Server, external DNS, observability, retained local storage, the explicit SOPS/Vault integrations, [Node Feature Discovery](node-feature-discovery.md), [PostgreSQL](postgres.md), [Kafka](kafka.md), [Trino](trino.md), [Spark](spark.md) and [Airflow](airflow.md) are implemented. The [core convergence fixture](core-profile.md) composes the credential-free core set while the external integrations retain their own required contracts and acceptance jobs. Registry metadata is not an implementation or deployment claim: pins, complete credential/storage contracts, compatibility, and health checks must exist before availability changes.
