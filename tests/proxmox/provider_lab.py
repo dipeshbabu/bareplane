@@ -144,7 +144,11 @@ def main():
         print('Lab Proxmox VE version: ' + version.get('version', '?') + ' (release ' + version.get('release', '?') + ')', flush=True)
         # An isolated bridge and a directory datastore that accepts imports.
         ssh("printf '\\nauto vmbr0\\niface vmbr0 inet static\\n    address 192.168.100.1/24\\n    bridge-ports none\\n    bridge-stp off\\n    bridge-fd 0\\n' "
-            '>> /etc/network/interfaces && ifreload -a')
+            '>> /etc/network/interfaces')
+        # ifupdown2 holds a lock while networking applies its own reload just
+        # after installation; retry until it is free.
+        ssh('for attempt in $(seq 1 24); do ifreload -a && exit 0; sleep 5; done; exit 1', timeout=300)
+        ssh('ip link show vmbr0 >/dev/null')
         ssh('pvesm set local --content images,iso,vztmpl,backup,snippets,import && install -d /var/lib/vz/import')
         run(['scp', '-F', '/dev/null', '-i', key, '-P', SSH_PORT, '-o', 'StrictHostKeyChecking=yes', '-o', 'UserKnownHostsFile=' + str(known),
              image, 'root@127.0.0.1:/var/lib/vz/import/debian-13-genericcloud-amd64.qcow2'])
