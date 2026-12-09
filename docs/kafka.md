@@ -5,8 +5,8 @@ operator and declares one Bareplane-owned Apache Kafka 4.3.2 cluster in KRaft
 mode, with no ZooKeeper. Each node runs as both controller and broker, and
 keeps its log directories on a retained claim.
 
-Every `data` profile component is now implemented; the profile still requires
-each component's explicit contract. Select Kafka on its own with `spec.kafka`.
+It is part of the [`data` profile](data-profile.md), and can also be selected
+on its own. Select Kafka on its own with `spec.kafka`.
 
 ## Configuration
 

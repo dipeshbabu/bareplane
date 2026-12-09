@@ -441,6 +441,18 @@ def main():
         for app in airflow_apps:
             validator.validate(app)
         applications += airflow_apps
+        data_root = root / 'data-profile'
+        data_root.mkdir()
+        data_config = yaml.safe_load((Path(__file__).resolve().parents[2] / 'examples/data-profile-fixture.yaml').read_bytes())
+        data_path = data_root / 'bareplane.yaml'
+        data_path.write_text(yaml.safe_dump(data_config), encoding='utf-8')
+        run([bareplane, 'gitops', 'render', str(data_path)])
+        data_apps = list(yaml.safe_load_all(run([kubectl, 'kustomize', str(data_root / 'gitops' / data_config['spec']['gitops']['rootPath'])])))
+        assert sorted(app['metadata']['annotations']['bareplane.io/component'] for app in data_apps) == \
+            ['airflow', 'argocd', 'cert-manager', 'kafka', 'postgres', 'spark', 'storage', 'trino']
+        for app in data_apps:
+            validator.validate(app)
+        applications += data_apps
         for kind in ['SecretStore', 'ExternalSecret']:
             script = vault_configmap['data']['resource.customizations.health.external-secrets.io_' + kind]
             for status, expected in [('True', 'Healthy'), ('False', 'Degraded'), ('Unknown', 'Progressing')]:

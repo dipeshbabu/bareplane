@@ -1,0 +1,11 @@
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+resources:
+    - applications/argocd.yaml
+    - applications/cert-manager.yaml
+    - applications/storage.yaml
+    - applications/kafka.yaml
+    - applications/postgres.yaml
+    - applications/airflow.yaml
+    - applications/spark.yaml
+    - applications/trino.yaml
