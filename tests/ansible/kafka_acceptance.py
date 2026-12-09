@@ -1,5 +1,6 @@
 """Strimzi Kafka TLS produce/consume and broker recovery on disposable KVM nodes."""
 
+import json
 import time
 
 import yaml
@@ -11,7 +12,10 @@ CLASS = 'lab-dynamic-csi'
 CLUSTER = 'bareplane-kafka'
 BROKER = CLUSTER + '-combined-0'
 MESSAGES = ['recovery-drill-1', 'recovery-drill-2', 'recovery-drill-3']
-CLIENT_CONFIG = 'security.protocol=SSL\\nssl.truststore.type=PEM\\nssl.truststore.location=/certs/ca.crt\\nacks=all\\n'
+# Bounded client timeouts turn a TLS or metadata failure into a failed pod
+# with its error, instead of a producer retrying until the drill times out.
+CLIENT_CONFIG = ('security.protocol=SSL\\nssl.truststore.type=PEM\\nssl.truststore.location=/certs/ca.crt\\nacks=all\\n'
+                 'max.block.ms=60000\\ndelivery.timeout.ms=90000\\nrequest.timeout.ms=30000\\n')
 
 
 def wait_for(predicate, message, timeout=600):
@@ -68,6 +72,7 @@ def run_kafka_acceptance(kubectl, repository, ssh, names):
                                dict(name='tmp', emptyDir={})],
                       containers=[dict(name='client', image=image, command=['/bin/sh', '-c', "printf '" + CLIENT_CONFIG + "' > /tmp/client.properties && " + script],
                                        volumeMounts=[dict(name='certs', mountPath='/certs', readOnly=True), dict(name='tmp', mountPath='/tmp')],
+                                       env=[dict(name='LOG_DIR', value='/tmp/logs')],
                                        securityContext=dict(allowPrivilegeEscalation=False, capabilities=dict(drop=['ALL'])),
                                        resources=dict(requests=dict(cpu='50m', memory='256Mi'), limits=dict(memory='512Mi')))])))
 
@@ -75,7 +80,20 @@ def run_kafka_acceptance(kubectl, repository, ssh, names):
             phase = api('get', 'pod', name, '-n', NAMESPACE, '-o', 'json').get('status', {}).get('phase')
             return phase if phase in {'Succeeded', 'Failed'} else None
 
-        phase = wait_for(finished, 'Kafka client ' + name + ' did not finish', timeout=300)
+        try:
+            phase = wait_for(finished, 'Kafka client ' + name + ' did not finish', timeout=300)
+        except RuntimeError:
+            # Public fixture state only: phase, container reasons and the
+            # client's own tool output (topic names and drill messages).
+            current = api('get', 'pod', name, '-n', NAMESPACE, '-o', 'json').get('status', {})
+            print('Disposable Kafka client status: ' + json.dumps(dict(phase=current.get('phase'), conditions=[
+                {key: condition.get(key) for key in ['type', 'status', 'reason']} for condition in current.get('conditions', [])],
+                containers=[dict(ready=status.get('ready'), state=status.get('state')) for status in current.get('containerStatuses', [])])), flush=True)
+            try:
+                print('Disposable Kafka client output: ' + command('logs', name, '-n', NAMESPACE, '--tail=40').decode(errors='replace')[-3000:], flush=True)
+            except RuntimeError:
+                pass
+            raise
         output = command('logs', name, '-n', NAMESPACE, '--tail=50').decode(errors='replace')
         command('delete', '--raw=/api/v1/namespaces/' + NAMESPACE + '/pods/' + name, '-f', '-',
                 data=dict(apiVersion='v1', kind='DeleteOptions', preconditions=dict(uid=pod['metadata']['uid'])))
