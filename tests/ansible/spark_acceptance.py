@@ -43,6 +43,16 @@ def run_spark_acceptance(kubectl, repository):
     result = wait_for(finished, 'SparkPi submission did not finish')
     drivers = api('get', 'pods', '-n', NAMESPACE, '-l', 'spark-role=driver', '-o', 'json')['items']
     if len(drivers) != 1:
+        # Public example output only: the submitter's Spark tool messages and
+        # the Job's condition reasons; no Secrets exist in this namespace.
+        status = api('get', 'job', 'spark-pi', '-n', NAMESPACE, '-o', 'json').get('status', {})
+        print('Disposable SparkPi Job conditions: ' + str([(item.get('type'), item.get('reason')) for item in status.get('conditions', [])]), flush=True)
+        for pod in api('get', 'pods', '-n', NAMESPACE, '-l', 'job-name=spark-pi', '-o', 'json')['items'][:2]:
+            print('Disposable SparkPi submitter tail: ' + command('logs', pod['metadata']['name'], '-n', NAMESPACE, '--tail=60')
+                  .decode(errors='replace')[-4000:], flush=True)
+        events = api('get', 'events', '-n', NAMESPACE, '-o', 'json').get('items', [])
+        print('Disposable Spark namespace event reasons: ' + str(sorted({(item.get('reason'), item.get('involvedObject', {}).get('kind'))
+                                                                         for item in events})), flush=True)
         raise RuntimeError('Expected exactly one SparkPi driver pod')
     driver = drivers[0]
     log = command('logs', driver['metadata']['name'], '-n', NAMESPACE, '--tail=400').decode(errors='replace')
