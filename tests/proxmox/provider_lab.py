@@ -64,6 +64,10 @@ def wait_port(port, timeout=900):
 def main():
     if os.environ.get('GITHUB_ACTIONS') != 'true' or os.environ.get('BAREPLANE_DISPOSABLE_VM') != '1':
         raise SystemExit('The Proxmox lab runs only on a disposable GitHub runner')
+    if not Path('/dev/kvm').exists():
+        raise SystemExit('The Proxmox lab needs nested KVM on the runner')
+    # As in the join-topology harness: grant the disposable runner user KVM.
+    run(['sudo', 'chmod', 'a+rw', '/dev/kvm'])
     work = Path(tempfile.mkdtemp(prefix='bareplane-proxmox-lab-'))
     secret = ['']
     key = work / 'id_ed25519'
