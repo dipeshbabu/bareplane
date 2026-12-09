@@ -40,6 +40,9 @@ func (c Config) PlatformSelection() platform.Selection {
 	if c.Spec.Spark != nil {
 		selection.Enabled = append(selection.Enabled, "spark")
 	}
+	if c.Spec.Airflow != nil {
+		selection.Enabled = append(selection.Enabled, "airflow")
+	}
 	if c.Spec.Features.Observability || c.Spec.Observability != nil {
 		selection.Enabled = append(selection.Enabled, "observability")
 	}

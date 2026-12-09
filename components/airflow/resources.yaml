@@ -1,0 +1,563 @@
+apiVersion: v1
+kind: Namespace
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-30"
+    bareplane.io/cluster: lab
+    bareplane.io/component: airflow
+  labels:
+    bareplane.io/airflow-client: "true"
+    pod-security.kubernetes.io/enforce: restricted
+  name: data-airflow
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  annotations:
+    argocd.argoproj.io/hook: Sync
+    argocd.argoproj.io/hook-delete-policy: BeforeHookCreation
+    argocd.argoproj.io/sync-wave: "-5"
+    bareplane.io/cluster: lab
+    bareplane.io/component: airflow
+  name: bareplane-airflow-migrate
+  namespace: data-airflow
+spec:
+  activeDeadlineSeconds: 900
+  backoffLimit: 2
+  template:
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - bash
+            - -c
+            - |-
+              set -eu
+              airflow db migrate
+              airflow fab-db migrate
+              if ! airflow users list --output json | python3 -c 'import json, os, sys; sys.exit(0 if any(u["username"] == os.environ["ADMIN_USERNAME"] for u in json.load(sys.stdin)) else 1)'; then
+                airflow users create --username "$ADMIN_USERNAME" --password "$ADMIN_PASSWORD" --firstname Bareplane --lastname Admin --role Admin --email admin@bareplane.invalid
+              fi
+          env:
+            - name: AIRFLOW__CORE__EXECUTOR
+              value: LocalExecutor
+            - name: AIRFLOW__CORE__LOAD_EXAMPLES
+              value: "False"
+            - name: AIRFLOW__CORE__DAGS_FOLDER
+              value: /opt/airflow/dags
+            - name: AIRFLOW__CORE__AUTH_MANAGER
+              value: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+            - name: AIRFLOW__CORE__EXECUTION_API_SERVER_URL
+              value: http://bareplane-airflow-api.data-airflow.svc:8080/execution/
+            - name: AIRFLOW__LOGGING__BASE_LOG_FOLDER
+              value: /opt/airflow/logs
+            - name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN
+              valueFrom:
+                secretKeyRef:
+                  key: connection
+                  name: airflow-runtime
+            - name: AIRFLOW__CORE__FERNET_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: fernet-key
+                  name: airflow-runtime
+            - name: AIRFLOW__API_AUTH__JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: jwt-secret
+                  name: airflow-runtime
+            - name: AIRFLOW__API__SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: api-secret-key
+                  name: airflow-runtime
+            - name: ADMIN_USERNAME
+              valueFrom:
+                secretKeyRef:
+                  key: admin-username
+                  name: airflow-runtime
+            - name: ADMIN_PASSWORD
+              valueFrom:
+                secretKeyRef:
+                  key: admin-password
+                  name: airflow-runtime
+          image: apache/airflow:3.4.0-python3.12@sha256:818f94affc5bd7ce0be0cc04f2ace09aa8382e65190a73a08881229ff32700cb
+          name: migrate
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 100m
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+      enableServiceLinks: false
+      restartPolicy: Never
+      securityContext:
+        fsGroup: 0
+        runAsGroup: 0
+        runAsNonRoot: true
+        runAsUser: 50000
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+---
+apiVersion: v1
+kind: Service
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+    bareplane.io/cluster: lab
+    bareplane.io/component: airflow
+  name: bareplane-airflow-api
+  namespace: data-airflow
+spec:
+  ports:
+    - name: http
+      port: 8080
+      targetPort: http
+  selector:
+    app.kubernetes.io/component: api-server
+    app.kubernetes.io/name: airflow
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "-20"
+    bareplane.io/cluster: lab
+    bareplane.io/component: airflow
+  name: airflow-clients
+  namespace: data-airflow
+spec:
+  ingress:
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              bareplane.io/airflow-client: "true"
+      ports:
+        - port: 8080
+          protocol: TCP
+        - port: 8793
+          protocol: TCP
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/name: airflow
+  policyTypes:
+    - Ingress
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    bareplane.io/cluster: lab
+    bareplane.io/component: airflow
+  name: bareplane-airflow-api-server
+  namespace: data-airflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: api-server
+      app.kubernetes.io/name: airflow
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: api-server
+        app.kubernetes.io/name: airflow
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - api-server
+          env:
+            - name: AIRFLOW__CORE__EXECUTOR
+              value: LocalExecutor
+            - name: AIRFLOW__CORE__LOAD_EXAMPLES
+              value: "False"
+            - name: AIRFLOW__CORE__DAGS_FOLDER
+              value: /opt/airflow/dags
+            - name: AIRFLOW__CORE__AUTH_MANAGER
+              value: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+            - name: AIRFLOW__CORE__EXECUTION_API_SERVER_URL
+              value: http://bareplane-airflow-api.data-airflow.svc:8080/execution/
+            - name: AIRFLOW__LOGGING__BASE_LOG_FOLDER
+              value: /opt/airflow/logs
+            - name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN
+              valueFrom:
+                secretKeyRef:
+                  key: connection
+                  name: airflow-runtime
+            - name: AIRFLOW__CORE__FERNET_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: fernet-key
+                  name: airflow-runtime
+            - name: AIRFLOW__API_AUTH__JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: jwt-secret
+                  name: airflow-runtime
+            - name: AIRFLOW__API__SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: api-secret-key
+                  name: airflow-runtime
+          image: apache/airflow:3.4.0-python3.12@sha256:818f94affc5bd7ce0be0cc04f2ace09aa8382e65190a73a08881229ff32700cb
+          imagePullPolicy: IfNotPresent
+          name: api-server
+          ports:
+            - containerPort: 8080
+              name: http
+          readinessProbe:
+            failureThreshold: 12
+            httpGet:
+              path: /api/v2/monitor/health
+              port: http
+            initialDelaySeconds: 15
+            periodSeconds: 10
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 100m
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /opt/airflow/dags
+              name: dags
+              readOnly: true
+            - mountPath: /opt/airflow/logs
+              name: logs
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 0
+        runAsGroup: 0
+        runAsNonRoot: true
+        runAsUser: 50000
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+      volumes:
+        - configMap:
+            name: airflow-dags
+            optional: true
+          name: dags
+        - emptyDir: {}
+          name: logs
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    bareplane.io/cluster: lab
+    bareplane.io/component: airflow
+  name: bareplane-airflow-scheduler
+  namespace: data-airflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: scheduler
+      app.kubernetes.io/name: airflow
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: scheduler
+        app.kubernetes.io/name: airflow
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - scheduler
+          env:
+            - name: AIRFLOW__CORE__EXECUTOR
+              value: LocalExecutor
+            - name: AIRFLOW__CORE__LOAD_EXAMPLES
+              value: "False"
+            - name: AIRFLOW__CORE__DAGS_FOLDER
+              value: /opt/airflow/dags
+            - name: AIRFLOW__CORE__AUTH_MANAGER
+              value: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+            - name: AIRFLOW__CORE__EXECUTION_API_SERVER_URL
+              value: http://bareplane-airflow-api.data-airflow.svc:8080/execution/
+            - name: AIRFLOW__LOGGING__BASE_LOG_FOLDER
+              value: /opt/airflow/logs
+            - name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN
+              valueFrom:
+                secretKeyRef:
+                  key: connection
+                  name: airflow-runtime
+            - name: AIRFLOW__CORE__FERNET_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: fernet-key
+                  name: airflow-runtime
+            - name: AIRFLOW__API_AUTH__JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: jwt-secret
+                  name: airflow-runtime
+            - name: AIRFLOW__API__SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: api-secret-key
+                  name: airflow-runtime
+          image: apache/airflow:3.4.0-python3.12@sha256:818f94affc5bd7ce0be0cc04f2ace09aa8382e65190a73a08881229ff32700cb
+          imagePullPolicy: IfNotPresent
+          name: scheduler
+          resources:
+            limits:
+              memory: 1536Mi
+            requests:
+              cpu: 100m
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /opt/airflow/dags
+              name: dags
+              readOnly: true
+            - mountPath: /opt/airflow/logs
+              name: logs
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 0
+        runAsGroup: 0
+        runAsNonRoot: true
+        runAsUser: 50000
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+      volumes:
+        - configMap:
+            name: airflow-dags
+            optional: true
+          name: dags
+        - emptyDir: {}
+          name: logs
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    bareplane.io/cluster: lab
+    bareplane.io/component: airflow
+  name: bareplane-airflow-dag-processor
+  namespace: data-airflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: dag-processor
+      app.kubernetes.io/name: airflow
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: dag-processor
+        app.kubernetes.io/name: airflow
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - dag-processor
+          env:
+            - name: AIRFLOW__CORE__EXECUTOR
+              value: LocalExecutor
+            - name: AIRFLOW__CORE__LOAD_EXAMPLES
+              value: "False"
+            - name: AIRFLOW__CORE__DAGS_FOLDER
+              value: /opt/airflow/dags
+            - name: AIRFLOW__CORE__AUTH_MANAGER
+              value: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+            - name: AIRFLOW__CORE__EXECUTION_API_SERVER_URL
+              value: http://bareplane-airflow-api.data-airflow.svc:8080/execution/
+            - name: AIRFLOW__LOGGING__BASE_LOG_FOLDER
+              value: /opt/airflow/logs
+            - name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN
+              valueFrom:
+                secretKeyRef:
+                  key: connection
+                  name: airflow-runtime
+            - name: AIRFLOW__CORE__FERNET_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: fernet-key
+                  name: airflow-runtime
+            - name: AIRFLOW__API_AUTH__JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: jwt-secret
+                  name: airflow-runtime
+            - name: AIRFLOW__API__SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: api-secret-key
+                  name: airflow-runtime
+          image: apache/airflow:3.4.0-python3.12@sha256:818f94affc5bd7ce0be0cc04f2ace09aa8382e65190a73a08881229ff32700cb
+          imagePullPolicy: IfNotPresent
+          name: dag-processor
+          resources:
+            limits:
+              memory: 1Gi
+            requests:
+              cpu: 100m
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /opt/airflow/dags
+              name: dags
+              readOnly: true
+            - mountPath: /opt/airflow/logs
+              name: logs
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 0
+        runAsGroup: 0
+        runAsNonRoot: true
+        runAsUser: 50000
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+      volumes:
+        - configMap:
+            name: airflow-dags
+            optional: true
+          name: dags
+        - emptyDir: {}
+          name: logs
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  annotations:
+    argocd.argoproj.io/sync-wave: "0"
+    bareplane.io/cluster: lab
+    bareplane.io/component: airflow
+  name: bareplane-airflow-triggerer
+  namespace: data-airflow
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/component: triggerer
+      app.kubernetes.io/name: airflow
+  strategy:
+    type: Recreate
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/component: triggerer
+        app.kubernetes.io/name: airflow
+    spec:
+      automountServiceAccountToken: false
+      containers:
+        - args:
+            - triggerer
+          env:
+            - name: AIRFLOW__CORE__EXECUTOR
+              value: LocalExecutor
+            - name: AIRFLOW__CORE__LOAD_EXAMPLES
+              value: "False"
+            - name: AIRFLOW__CORE__DAGS_FOLDER
+              value: /opt/airflow/dags
+            - name: AIRFLOW__CORE__AUTH_MANAGER
+              value: airflow.providers.fab.auth_manager.fab_auth_manager.FabAuthManager
+            - name: AIRFLOW__CORE__EXECUTION_API_SERVER_URL
+              value: http://bareplane-airflow-api.data-airflow.svc:8080/execution/
+            - name: AIRFLOW__LOGGING__BASE_LOG_FOLDER
+              value: /opt/airflow/logs
+            - name: AIRFLOW__DATABASE__SQL_ALCHEMY_CONN
+              valueFrom:
+                secretKeyRef:
+                  key: connection
+                  name: airflow-runtime
+            - name: AIRFLOW__CORE__FERNET_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: fernet-key
+                  name: airflow-runtime
+            - name: AIRFLOW__API_AUTH__JWT_SECRET
+              valueFrom:
+                secretKeyRef:
+                  key: jwt-secret
+                  name: airflow-runtime
+            - name: AIRFLOW__API__SECRET_KEY
+              valueFrom:
+                secretKeyRef:
+                  key: api-secret-key
+                  name: airflow-runtime
+          image: apache/airflow:3.4.0-python3.12@sha256:818f94affc5bd7ce0be0cc04f2ace09aa8382e65190a73a08881229ff32700cb
+          imagePullPolicy: IfNotPresent
+          name: triggerer
+          resources:
+            limits:
+              memory: 768Mi
+            requests:
+              cpu: 100m
+              memory: 384Mi
+          securityContext:
+            allowPrivilegeEscalation: false
+            capabilities:
+              drop:
+                - ALL
+          volumeMounts:
+            - mountPath: /opt/airflow/dags
+              name: dags
+              readOnly: true
+            - mountPath: /opt/airflow/logs
+              name: logs
+      enableServiceLinks: false
+      securityContext:
+        fsGroup: 0
+        runAsGroup: 0
+        runAsNonRoot: true
+        runAsUser: 50000
+        seccompProfile:
+          type: RuntimeDefault
+      tolerations:
+        - effect: NoSchedule
+          key: node-role.kubernetes.io/control-plane
+          operator: Exists
+      volumes:
+        - configMap:
+            name: airflow-dags
+            optional: true
+          name: dags
+        - emptyDir: {}
+          name: logs

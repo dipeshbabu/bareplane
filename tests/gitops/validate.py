@@ -427,6 +427,20 @@ def main():
         for app in spark_apps:
             validator.validate(app)
         applications += spark_apps
+        airflow_root = root / 'airflow'
+        airflow_root.mkdir()
+        airflow_config = yaml.safe_load((Path(__file__).resolve().parents[2] / 'examples/airflow-fixture.yaml').read_bytes())
+        airflow_config['metadata']['name'] = 'false'
+        airflow_config['spec']['airflow']['runtimeSecret'] = '123'
+        airflow_path = airflow_root / 'bareplane.yaml'
+        airflow_path.write_text(yaml.safe_dump(airflow_config), encoding='utf-8')
+        run([bareplane, 'gitops', 'render', str(airflow_path)])
+        airflow_export = airflow_root / 'gitops'
+        documents += list(yaml.safe_load_all(run([kubectl, 'kustomize', str(airflow_export / 'components/airflow')])))
+        airflow_apps = list(yaml.safe_load_all(run([kubectl, 'kustomize', str(airflow_export / airflow_config['spec']['gitops']['rootPath'])])))
+        for app in airflow_apps:
+            validator.validate(app)
+        applications += airflow_apps
         for kind in ['SecretStore', 'ExternalSecret']:
             script = vault_configmap['data']['resource.customizations.health.external-secrets.io_' + kind]
             for status, expected in [('True', 'Healthy'), ('False', 'Degraded'), ('Unknown', 'Progressing')]:

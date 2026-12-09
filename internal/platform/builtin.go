@@ -25,7 +25,7 @@ func Builtin() (*Registry, error) {
 		{ID: "postgres", Dependencies: []string{"storage", "cert-manager"}, Owner: GitOps, Status: Implemented, Namespace: "cnpg-system", Profiles: []string{"data"}, BaseWave: -10},
 		{ID: "kafka", Dependencies: []string{"storage"}, Owner: GitOps, Status: Implemented, Namespace: "data-kafka", Profiles: []string{"data"}, BaseWave: -10},
 		{ID: "spark", Dependencies: []string{"argocd"}, Owner: GitOps, Status: Implemented, Namespace: "data-spark", Profiles: []string{"data"}, BaseWave: 0},
-		{ID: "airflow", Dependencies: []string{"postgres"}, Owner: GitOps, Status: Unavailable, Profiles: []string{"data"}, BaseWave: 0},
+		{ID: "airflow", Dependencies: []string{"postgres"}, Owner: GitOps, Status: Implemented, Namespace: "data-airflow", Profiles: []string{"data"}, BaseWave: 0},
 		{ID: "trino", Dependencies: []string{"postgres", "storage"}, Owner: GitOps, Status: Implemented, Namespace: "data-trino", Profiles: []string{"data"}, BaseWave: 0},
 		{ID: "flink", Dependencies: []string{"kafka", "storage"}, Owner: GitOps, Status: Unavailable, BaseWave: 0},
 		{ID: "clickhouse", Dependencies: []string{"storage", "data-recovery"}, Owner: GitOps, Status: Unavailable, BaseWave: -9},
