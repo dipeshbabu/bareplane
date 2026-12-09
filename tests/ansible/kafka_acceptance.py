@@ -34,8 +34,12 @@ def run_kafka_acceptance(kubectl, repository, ssh, names):
     command, api = component.command, component.api
     operator = list(yaml.safe_load_all((repository / 'components/kafka/operator.yaml').read_bytes()))
     deployment = next(obj for obj in operator if obj['kind'] == 'Deployment')
-    image = next(variable['value'] for variable in deployment['spec']['template']['spec']['containers'][0]['env']
-                 if variable['name'] == 'STRIMZI_KAFKA_IMAGES').strip().split('=', 1)[1]
+    mappings = next(variable['value'] for variable in deployment['spec']['template']['spec']['containers'][0]['env']
+                    if variable['name'] == 'STRIMZI_KAFKA_IMAGES')
+    # The operator maps every supported version; clients use the deployed one.
+    deployed = next(obj for obj in yaml.safe_load_all((repository / 'components/kafka/cluster.yaml').read_bytes())
+                    if obj['kind'] == 'Kafka')['spec']['kafka']['version']
+    image = dict(line.strip().split('=', 1) for line in mappings.splitlines() if line.strip())[deployed]
 
     # Test-only stand-in for an operator-managed class: pre-created local
     # volumes. It proves the Kafka retention contract, not a storage backend.
