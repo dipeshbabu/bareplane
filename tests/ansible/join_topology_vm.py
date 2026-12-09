@@ -165,7 +165,7 @@ def main():
             log = (vm / 'console.log').open('wb')
             logs.append(log)
             guests.append(subprocess.Popen([
-                'qemu-system-x86_64', '-enable-kvm', '-cpu', 'host', '-smp', '2', '-m', '6144' if core_mode or postgres_mode or kafka_mode or trino_mode else '4096' if argocd_mode else '3072',
+                'qemu-system-x86_64', '-enable-kvm', '-cpu', 'host', '-smp', '2', '-m', '8192' if trino_mode else '6144' if core_mode or postgres_mode or kafka_mode else '4096' if argocd_mode else '3072',
                 '-nographic', *([] if recovery_mode else ['-no-reboot']), '-drive', f'file={vm / "disk.qcow2"},if=virtio,format=qcow2',
                 '-drive', f'file={vm / "seed.img"},if=virtio,format=raw',
                 '-netdev', f'tap,id=net0,ifname={tap},script=no,downscript=no',
@@ -216,7 +216,7 @@ def main():
         config = yaml.safe_load((REPO / 'examples/bareplane.yaml').read_text())
         config['metadata']['name'] = 'lab'
         spec = config['spec']
-        spec['nodes'] = [dict(name='control', role='control-plane', count=1 if single_mode else 3, cpu=2, memoryGB=6 if core_mode or postgres_mode or kafka_mode or trino_mode else 4 if argocd_mode else 3, diskGB=24)]
+        spec['nodes'] = [dict(name='control', role='control-plane', count=1 if single_mode else 3, cpu=2, memoryGB=8 if trino_mode else 6 if core_mode or postgres_mode or kafka_mode else 4 if argocd_mode else 3, diskGB=24)]
         if not single_mode:
             spec['nodes'].append(dict(name='worker', role='worker', count=1, cpu=2, memoryGB=3, diskGB=24))
         spec['features']['gpu'] = False
