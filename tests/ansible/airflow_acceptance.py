@@ -90,7 +90,22 @@ def run_airflow_acceptance(kubectl, repository, work, ssh, names):
         def cli(*args, timeout=120):
             return command('exec', 'deployment/bareplane-airflow-scheduler', '-n', NAMESPACE, '--', 'airflow', *args, timeout=timeout).decode(errors='replace')
 
-        wait_for(lambda: 'bareplane_drill' in cli('dags', 'list', '--output', 'json'), 'The DAG processor did not parse the drill DAG')
+        try:
+            wait_for(lambda: 'bareplane_drill' in cli('dags', 'list', '--output', 'json'), 'The DAG processor did not parse the drill DAG')
+        except RuntimeError:
+            # Public fixture state only: import errors of the drill DAG, pod
+            # restart counts and the DAG processor's own error lines.
+            print('Disposable Airflow import errors: ' + cli('dags', 'list-import-errors', '--output', 'json')[-3000:], flush=True)
+            for pod in api('get', 'pods', '-n', NAMESPACE, '-o', 'json')['items']:
+                print('Disposable Airflow pod: ' + json.dumps(dict(name=pod['metadata']['name'], phase=pod.get('status', {}).get('phase'),
+                      restarts=[status.get('restartCount') for status in pod.get('status', {}).get('containerStatuses', [])],
+                      waiting=[status.get('state', {}).get('waiting', {}).get('reason') for status in pod.get('status', {}).get('containerStatuses', [])])), flush=True)
+            log = command('logs', 'deployment/bareplane-airflow-dag-processor', '-n', NAMESPACE, '--tail=400').decode(errors='replace').splitlines()
+            print('Disposable Airflow DAG processor errors: ' + '\n'.join(line[:400] for line in log
+                  if 'ERROR' in line or 'Error' in line or 'bundle' in line.lower() or 'bareplane_drill' in line)[-4000:], flush=True)
+            print('Disposable Airflow DAG folder: ' + command('exec', 'deployment/bareplane-airflow-dag-processor', '-n', NAMESPACE, '--',
+                                                             'ls', '-la', '/opt/airflow/dags').decode(errors='replace'), flush=True)
+            raise
         cli('dags', 'unpause', 'bareplane_drill')
 
         def run_state(run_id):
