@@ -126,6 +126,9 @@ def main():
              keyring, 'root@127.0.0.1:/usr/share/keyrings/proxmox-archive-keyring.gpg'])
         ssh('cat > /etc/apt/sources.list.d/pve-install-repo.sources <<EOF\nTypes: deb\nURIs: http://download.proxmox.com/debian/pve\nSuites: trixie\n'
             'Components: pve-no-subscription\nSigned-By: /usr/share/keyrings/proxmox-archive-keyring.gpg\nEOF')
+        # The cloud image never recorded a GRUB install device, so an upgraded
+        # grub-pc refuses to configure non-interactively; name the virtio disk.
+        ssh("echo 'grub-pc grub-pc/install_devices multiselect /dev/vda' | debconf-set-selections")
         apt = 'DEBIAN_FRONTEND=noninteractive apt-get -o Acquire::Retries=3 -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold'
         retry = 'for attempt in 1 2 3 4 5 6; do {0} && break; [ $attempt = 6 ] && exit 1; sleep 20; done'
         ssh(retry.format(apt + ' update && ' + apt + ' full-upgrade -y && ' + apt + ' install -y proxmox-default-kernel'), timeout=2400)
