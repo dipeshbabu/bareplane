@@ -43,6 +43,7 @@ type Spec struct {
 	Trino         *TrinoConfig         `yaml:"trino,omitempty"`
 	Spark         *SparkConfig         `yaml:"spark,omitempty"`
 	Airflow       *AirflowConfig       `yaml:"airflow,omitempty"`
+	Redis         *RedisConfig         `yaml:"redis,omitempty"`
 	Features      Features             `yaml:"features"`
 	Profiles      []string             `yaml:"profiles"`
 	DNS           DNS                  `yaml:"dns"`
@@ -179,6 +180,7 @@ func (c Config) Validate() error {
 	problems = append(problems, c.validateTrino()...)
 	problems = append(problems, c.validateSpark()...)
 	problems = append(problems, c.validateAirflow()...)
+	problems = append(problems, c.validateRedis()...)
 
 	if len(c.Spec.Nodes) == 0 {
 		problems = append(problems, "spec.nodes must contain at least one node group")

@@ -453,6 +453,20 @@ def main():
         for app in data_apps:
             validator.validate(app)
         applications += data_apps
+        redis_root = root / 'redis'
+        redis_root.mkdir()
+        redis_config = yaml.safe_load((Path(__file__).resolve().parents[2] / 'examples/redis-fixture.yaml').read_bytes())
+        redis_config['metadata']['name'] = 'false'
+        redis_config['spec']['redis']['authSecret'] = '123'
+        redis_path = redis_root / 'bareplane.yaml'
+        redis_path.write_text(yaml.safe_dump(redis_config), encoding='utf-8')
+        run([bareplane, 'gitops', 'render', str(redis_path)])
+        redis_export = redis_root / 'gitops'
+        documents += list(yaml.safe_load_all(run([kubectl, 'kustomize', str(redis_export / 'components/redis')])))
+        redis_apps = list(yaml.safe_load_all(run([kubectl, 'kustomize', str(redis_export / redis_config['spec']['gitops']['rootPath'])])))
+        for app in redis_apps:
+            validator.validate(app)
+        applications += redis_apps
         for kind in ['SecretStore', 'ExternalSecret']:
             script = vault_configmap['data']['resource.customizations.health.external-secrets.io_' + kind]
             for status, expected in [('True', 'Healthy'), ('False', 'Degraded'), ('Unknown', 'Progressing')]:
