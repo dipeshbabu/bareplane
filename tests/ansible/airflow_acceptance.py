@@ -82,7 +82,9 @@ def run_airflow_acceptance(kubectl, repository, work, ssh, names):
         airflow = ComponentAcceptance(kubectl, repository, 'airflow')
         image = next(obj for obj in yaml.safe_load_all((repository / 'components/airflow/resources.yaml').read_bytes())
                      if obj['kind'] == 'Deployment')['spec']['template']['spec']['containers'][0]['image']
-        airflow.create()
+        # The namespace already holds the pre-handoff runtime Secret and DAGs,
+        # so create the Application directly instead of the empty-namespace guard.
+        airflow.api('create', '-f', '-', '-o', 'json', data=airflow.app)
         airflow.wait_application()
 
         def cli(*args, timeout=120):
