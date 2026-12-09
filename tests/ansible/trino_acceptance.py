@@ -69,7 +69,9 @@ def run_trino_acceptance(kubectl, repository, work, ssh, names):
         command('create', '-f', '-', data=dict(apiVersion='v1', kind='Secret', metadata=dict(name=credentials, namespace=NAMESPACE), type='Opaque',
                                               data=dict(username=application['username'], password=application['password'])))
         trino = ComponentAcceptance(kubectl, repository, 'trino')
-        trino.create()
+        # The namespace already holds the pre-handoff credential Secret, so
+        # create the Application directly instead of the empty-namespace guard.
+        trino.api('create', '-f', '-', '-o', 'json', data=trino.app)
         trino.wait_application()
 
         def query(name, namespace, statement, expect_success=True):
