@@ -13,7 +13,7 @@ jobs:
   acceptance:
     name: v0.1 acceptance
     if: always()
-    needs: [quality, host-prepare, join-topology, release-artifacts, release-install]
+    needs: [quality, host-prepare, join-topology, release-artifacts, release-install, proxmox-lab]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -176,6 +176,39 @@ jobs:
             python -m pip install 'moto[server]==5.2.7'
           fi
           python tests/ansible/join_topology_vm.py
+
+  proxmox-lab:
+    name: Proxmox provider lab VM
+    # A disposable Proxmox VE 9 guest proves the guarded provider workflow
+    # against the real API; nothing in it is reachable off the runner.
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+      - uses: hashicorp/setup-terraform@v4
+        with:
+          terraform_version: 1.16.0
+          terraform_wrapper: false
+      - name: Install disposable KVM lab prerequisites
+        run: |
+          for attempt in 1 2 3 4 5 6; do
+            sudo apt-get -o Acquire::Retries=3 update && sudo apt-get -o Acquire::Retries=3 install -y qemu-system-x86 qemu-utils cloud-image-utils && break
+            [ "$attempt" = 6 ] && exit 1
+            sleep 20
+          done
+          python -m pip install PyYAML==6.0.3
+          go build -o bin/bareplane ./cmd/bareplane
+      - name: Drive discovery, attested plan, approved apply and replay refusal against real Proxmox VE
+        env:
+          BAREPLANE_DISPOSABLE_VM: '1'
+        run: python tests/proxmox/provider_lab.py
 
   host-prepare:
     name: Host preparation VM

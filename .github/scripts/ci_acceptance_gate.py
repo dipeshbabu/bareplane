@@ -4,7 +4,7 @@ import json
 import os
 
 
-REQUIRED = {'quality', 'host-prepare', 'join-topology', 'release-artifacts', 'release-install'}
+REQUIRED = {'quality', 'host-prepare', 'join-topology', 'release-artifacts', 'release-install', 'proxmox-lab'}
 
 
 def verify(needs):
