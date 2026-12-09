@@ -48,11 +48,16 @@ def run_spark_acceptance(kubectl, repository):
         status = api('get', 'job', 'spark-pi', '-n', NAMESPACE, '-o', 'json').get('status', {})
         print('Disposable SparkPi Job conditions: ' + str([(item.get('type'), item.get('reason')) for item in status.get('conditions', [])]), flush=True)
         for pod in api('get', 'pods', '-n', NAMESPACE, '-l', 'job-name=spark-pi', '-o', 'json')['items'][:2]:
-            print('Disposable SparkPi submitter tail: ' + command('logs', pod['metadata']['name'], '-n', NAMESPACE, '--tail=60')
-                  .decode(errors='replace')[-4000:], flush=True)
+            log = command('logs', pod['metadata']['name'], '-n', NAMESPACE, '--tail=2000').decode(errors='replace').splitlines()
+            # Exception headlines carry the API status and reason; stack frames do not.
+            causes = [line[:600] for line in log if not line.startswith('\tat ') and
+                      ('Exception' in line or 'Caused by' in line or 'Message:' in line or 'ERROR' in line or 'Failure' in line)]
+            print('Disposable SparkPi submitter errors: ' + '\n'.join(causes[:12]), flush=True)
         events = api('get', 'events', '-n', NAMESPACE, '-o', 'json').get('items', [])
         print('Disposable Spark namespace event reasons: ' + str(sorted({(item.get('reason'), item.get('involvedObject', {}).get('kind'))
                                                                          for item in events})), flush=True)
+        print('Disposable Spark failure events: ' + str([(item.get('reason'), item.get('involvedObject', {}).get('name'), (item.get('message') or '')[:300])
+                                                        for item in events if (item.get('reason') or '').startswith('Failed')][:6]), flush=True)
         raise RuntimeError('Expected exactly one SparkPi driver pod')
     driver = drivers[0]
     log = command('logs', driver['metadata']['name'], '-n', NAMESPACE, '--tail=400').decode(errors='replace')
