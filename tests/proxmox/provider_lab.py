@@ -178,7 +178,9 @@ def main():
         document = yaml.safe_load(config.read_text())
         document['metadata']['name'] = CLUSTER
         spec = document['spec']
-        spec['provider'] = {'type': 'proxmox', 'endpoint': f'https://{HOST}.{DOMAIN}:{API_PORT}', 'targets': [HOST],
+        # The lab certificate names the node (pve-lab), not the FQDN, and
+        # Bareplane and the provider both verify it strictly.
+        spec['provider'] = {'type': 'proxmox', 'endpoint': f'https://{HOST}:{API_PORT}', 'targets': [HOST],
                             'proxmox': {'bridge': 'vmbr0', 'systemDatastore': 'local',
                                         'cloudImageFileID': 'local:import/debian-13-genericcloud-amd64.qcow2',
                                         'ssh': {'user': 'debian', 'publicKeyFile': str(key) + '.pub'}}}
