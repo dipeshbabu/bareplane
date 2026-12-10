@@ -145,10 +145,10 @@ def main():
         # An isolated bridge and a directory datastore that accepts imports.
         ssh("printf '\\nauto vmbr0\\niface vmbr0 inet static\\n    address 192.168.100.1/24\\n    bridge-ports none\\n    bridge-stp off\\n    bridge-fd 0\\n' "
             '>> /etc/network/interfaces')
-        # ifupdown2 holds a lock while networking applies its own reload just
-        # after installation; retry until it is free.
-        ssh('for attempt in $(seq 1 24); do ifreload -a && exit 0; sleep 5; done; exit 1', timeout=300)
-        ssh('ip link show vmbr0 >/dev/null')
+        # ifupdown2 can stay locked right after installation, so create the
+        # isolated bridge with iproute2; the interfaces entry keeps it listed.
+        ssh('ip link show vmbr0 >/dev/null 2>&1 || ip link add vmbr0 type bridge stp_state 0 forward_delay 0')
+        ssh('ip address replace 192.168.100.1/24 dev vmbr0 && ip link set vmbr0 up && ip link show vmbr0 >/dev/null')
         ssh('pvesm set local --content images,iso,vztmpl,backup,snippets,import && install -d /var/lib/vz/import')
         run(['scp', '-F', '/dev/null', '-i', key, '-P', SSH_PORT, '-o', 'StrictHostKeyChecking=yes', '-o', 'UserKnownHostsFile=' + str(known),
              image, 'root@127.0.0.1:/var/lib/vz/import/debian-13-genericcloud-amd64.qcow2'])
