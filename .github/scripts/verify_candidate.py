@@ -13,7 +13,7 @@ import urllib.request
 
 REQUIRED = {'Quality', 'Host preparation VM', 'Bootstrap apply VMs', 'Multi-node join VMs',
             'Bootstrap recovery VM', 'Argo installation VM', 'GitOps handoff VM', 'Core cert-manager VM', 'Kubelet serving TLS VMs', 'Etcd snapshot restore VMs', 'Cilium upgrade VMs', 'Worker replacement VMs', 'Control-plane replacement VMs', 'Kubernetes upgrade VMs',
-            'Core Metrics Server VM', 'Core DNS VM', 'Core SOPS VM', 'Core Vault VM', 'Core observability VM', 'Core local storage VM', 'Core profile VM', 'Existing storage class VM', 'Node feature discovery VM', 'Postgres backup and restore VM', 'Kafka broker recovery VM', 'Trino query VM', 'Spark submission VM', 'Airflow workflow VM', 'Data profile convergence VM', 'Redis-compatible Valkey VM', 'ClickHouse backup and restore VM', 'Flink savepoint VM', 'Superset over Trino VM', 'Release artifacts',
+            'Core Metrics Server VM', 'Core DNS VM', 'Core SOPS VM', 'Core Vault VM', 'Core observability VM', 'Core local storage VM', 'Core profile VM', 'Existing storage class VM', 'Node feature discovery VM', 'Postgres backup and restore VM', 'Kafka broker recovery VM', 'Trino query VM', 'Spark submission VM', 'Airflow workflow VM', 'Data profile convergence VM', 'Redis-compatible Valkey VM', 'ClickHouse backup and restore VM', 'Flink savepoint VM', 'Superset over Trino VM', 'Proxmox provider lab VM', 'Release artifacts',
             'Release installation (linux-amd64)', 'Release installation (linux-arm64)',
             'Release installation (macos-amd64)', 'Release installation (macos-arm64)', 'v0.1 acceptance'}
 
