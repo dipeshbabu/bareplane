@@ -191,23 +191,45 @@ def main():
         def bareplane_run(*args, **kwargs):
             return run([bareplane, *args], env=environment, cwd=project, **kwargs)
 
+        def terraform_plan():
+            # Planning changes nothing, so retry it, and only it, when the
+            # public provider registry times out. Apply is never retried.
+            for attempt in range(4):
+                result = subprocess.run([bareplane, 'terraform', 'plan', config], env=environment, cwd=project,
+                                        capture_output=True, text=True, timeout=1200)
+                if result.returncode == 0:
+                    return result.stdout
+                if 'Failed to query available provider packages' not in result.stdout + result.stderr or attempt == 3:
+                    raise subprocess.CalledProcessError(result.returncode, result.args, result.stdout, result.stderr)
+                print('Lab: provider registry timed out during plan; retrying', flush=True)
+                time.sleep(20)
+
         bareplane_run('validate', config)
         # Doctor also checks prerequisites outside this lab; report it without gating.
         doctor = subprocess.run([bareplane, 'doctor', config], env=environment, cwd=project, capture_output=True, text=True, timeout=300)
         print('Lab doctor (exit ' + str(doctor.returncode) + '):\n' + doctor.stdout[-1500:], flush=True)
         bareplane_run('render', config)
-        bareplane_run('terraform', 'plan', config)
+        print(terraform_plan()[-1500:], flush=True)
         bareplane_run('terraform', 'apply', '--approve', CLUSTER, config, timeout=3600)
-        guests = json.loads(ssh('pvesh get /cluster/resources --type vm --output-format json', capture_output=True, text=True).stdout)
-        owned = [guest for guest in guests if guest.get('name') == CLUSTER + '-control-1']
-        if len(owned) != 1 or owned[0].get('status') != 'running':
-            raise RuntimeError('The applied plan did not create exactly one running owned guest')
+        # /cluster/resources reports status from pvestatd, which refreshes about
+        # every ten seconds, so a guest started by apply can briefly read as
+        # stopped. Poll for a bounded time instead of reading once.
+        deadline = time.monotonic() + 120
+        while True:
+            guests = json.loads(ssh('pvesh get /cluster/resources --type vm --output-format json', capture_output=True, text=True).stdout)
+            owned = [guest for guest in guests if guest.get('name') == CLUSTER + '-control-1']
+            if len(owned) == 1 and owned[0].get('status') == 'running':
+                break
+            if time.monotonic() > deadline:
+                print('Lab guests seen: ' + json.dumps([{key: guest.get(key) for key in ['vmid', 'name', 'status']} for guest in guests]), flush=True)
+                raise RuntimeError('The applied plan did not create exactly one running owned guest')
+            time.sleep(5)
         print('Lab owned guest: ' + json.dumps({key: owned[0].get(key) for key in ['vmid', 'name', 'status', 'maxmem', 'maxcpu']}), flush=True)
         replay = subprocess.run([bareplane, 'terraform', 'apply', '--approve', CLUSTER, config], env=environment, cwd=project,
                                 capture_output=True, text=True, timeout=600)
         if replay.returncode == 0:
             raise RuntimeError('Bareplane replayed a consumed saved plan')
-        rerun = bareplane_run('terraform', 'plan', config, capture_output=True, text=True).stdout
+        rerun = terraform_plan()
         if 'No changes' not in rerun:
             print(rerun[-2000:], flush=True)
             raise RuntimeError('A rerun plan against the applied lab was not a no-op')
