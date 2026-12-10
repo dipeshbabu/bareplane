@@ -198,10 +198,19 @@ def main():
         bareplane_run('render', config)
         bareplane_run('terraform', 'plan', config)
         bareplane_run('terraform', 'apply', '--approve', CLUSTER, config, timeout=3600)
-        guests = json.loads(ssh('pvesh get /cluster/resources --type vm --output-format json', capture_output=True, text=True).stdout)
-        owned = [guest for guest in guests if guest.get('name') == CLUSTER + '-control-1']
-        if len(owned) != 1 or owned[0].get('status') != 'running':
-            raise RuntimeError('The applied plan did not create exactly one running owned guest')
+        # /cluster/resources reports status from pvestatd, which refreshes about
+        # every ten seconds, so a guest started by apply can briefly read as
+        # stopped. Poll for a bounded time instead of reading once.
+        deadline = time.monotonic() + 120
+        while True:
+            guests = json.loads(ssh('pvesh get /cluster/resources --type vm --output-format json', capture_output=True, text=True).stdout)
+            owned = [guest for guest in guests if guest.get('name') == CLUSTER + '-control-1']
+            if len(owned) == 1 and owned[0].get('status') == 'running':
+                break
+            if time.monotonic() > deadline:
+                print('Lab guests seen: ' + json.dumps([{key: guest.get(key) for key in ['vmid', 'name', 'status']} for guest in guests]), flush=True)
+                raise RuntimeError('The applied plan did not create exactly one running owned guest')
+            time.sleep(5)
         print('Lab owned guest: ' + json.dumps({key: owned[0].get(key) for key in ['vmid', 'name', 'status', 'maxmem', 'maxcpu']}), flush=True)
         replay = subprocess.run([bareplane, 'terraform', 'apply', '--approve', CLUSTER, config], env=environment, cwd=project,
                                 capture_output=True, text=True, timeout=600)
